@@ -28,7 +28,7 @@ Get the analytics of one published post, for example views, likes and comments (
 Find the post first (list your posts) and pass its "id" here - a post created for several channels has a separate id on each channel.
 The metrics differ per platform - each one has a "label" and a list of data points.
 An empty list means the post was not found, was not published yet, the platform has no post analytics, returned nothing for this period, or the channel has to be reconnected.
-If the post is published but Postiz does not know its id on the platform, the result contains output.errors.
+If the post is published but Postis does not know its id on the platform, the result contains output.errors.
 `,
       inputSchema: z.object({
         id: z.string().describe('The "id" of the post'),
@@ -73,7 +73,7 @@ If the post is published but Postiz does not know its id on the platform, the re
           return {
             output: {
               errors:
-                'The post is published but it is not linked to its post on the platform, link it from the post statistics in the Postiz app',
+                'The post is published but it is not linked to its post on the platform, link it from the post statistics in the Postis app',
             },
           };
         }

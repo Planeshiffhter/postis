@@ -4,15 +4,12 @@ name: Resolve staging conflicts
 # resolves the conflicts and creates the merge commit. Nothing is commented,
 # nothing is pushed unless the resolution passes every verification below.
 #
-# claude-code-action rejects `push` events, so detection runs on a schedule.
-#
+# Opt in by setting the POSTIS_STAGING_AUTOMATION repository variable to true.
 # Required secrets:
 #   STAGING_MERGE_KEY         private half of a write-enabled deploy key
 #   CLAUDE_CODE_OAUTH_TOKEN   Claude API key, despite the secret name
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 concurrency:
@@ -21,7 +18,7 @@ concurrency:
 
 jobs:
   resolve:
-    if: github.repository == 'gitroomhq/postiz-app'
+    if: github.repository == 'Planeshiffhter/postis' && vars.POSTIS_STAGING_AUTOMATION == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

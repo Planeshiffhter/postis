@@ -59,8 +59,6 @@ export const FirstBillingComponent = () => {
   const { mutate } = useSWRConfig();
   const modals = useModals();
   const t = useT();
-  const [datafast_visitor_id] = useCookie('datafast_visitor_id', '');
-  const [datafast_session_id] = useCookie('datafast_session_id', '');
   const [fbc] = useCookie('_fbc', '');
   const [fbp] = useCookie('_fbp', '');
 
@@ -77,9 +75,6 @@ export const FirstBillingComponent = () => {
         body: JSON.stringify({
           billing: tier,
           period: period,
-          ...(datafast_visitor_id && datafast_session_id
-            ? { datafast_visitor_id, datafast_session_id }
-            : {}),
           ...(dub ? { dub } : {}),
           ...(fbc ? { fbc } : {}),
           ...(fbp ? { fbp } : {}),
@@ -90,7 +85,7 @@ export const FirstBillingComponent = () => {
 
   const showYouTube = () => {
     modals.openModal({
-      title: 'Grow Fast With Postiz (Play the video)',
+      title: 'Grow Fast With Postis (Play the video)',
       children: (
         <iframe
           className="h-full aspect-video min-w-[800px]"
@@ -137,14 +132,14 @@ export const FirstBillingComponent = () => {
           {t('billing_who_use', 'who use')}{' '}
           {t(
             'billing_postiz_grow_social',
-            'Postiz To Grow Their Social Presence'
+            'Postis To Grow Their Social Presence'
           )}
         </div>
 
         <div className="flex" onClick={showYouTube}>
           <div className="tablet:mb-[32px] cursor-pointer mt-[32px] flex gap-[10px] items-center underline hover:font-[700]">
             <PlatformIcon identifier="youtube" size={20} />
-            <div>See the power of Postiz (click here)</div>
+            <div>See the power of Postis (click here)</div>
           </div>
         </div>
 

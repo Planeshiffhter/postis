@@ -1,0 +1,22 @@
+{
+  "apps": [
+    {
+      "name": "frontend",
+      "script": "pnpm",
+      "args": "run start:prod:frontend",
+      "interpreter": "none"
+    },
+    {
+      "name": "backend",
+      "script": "pnpm",
+      "args": "run start:prod:backend",
+      "interpreter": "none"
+    },
+    {
+      "name": "orchestrator",
+      "script": "pnpm",
+      "args": "run start:prod:orchestrator",
+      "interpreter": "none"
+    }
+  ]
+}

@@ -22,7 +22,7 @@ export interface ContinueProviderProps {
   existingId: string[];
   initialData?: any[];
   isSaving?: boolean;
-  // Shows a "Back to Postiz" button in the empty state — used by the
+  // Shows a "Back to Postis" button in the empty state — used by the
   // full-page OAuth landing flow, which has no dialog to close
   onBack?: () => void;
 }
@@ -139,7 +139,7 @@ export function withContinueProvider<TItem, TSelection>(
           {!!onBack && (
             <div className="mt-[24px]">
               <Button type="button" onClick={onBack}>
-                {t('back_to_postiz', 'Back to Postiz')}
+                {t('back_to_postiz', 'Back to Postis')}
               </Button>
             </div>
           )}
@@ -209,7 +209,7 @@ export function withContinueProvider<TItem, TSelection>(
           </Button>
           {!!onBack && hasDisabled && (
             <Button type="button" secondary={true} onClick={onBack}>
-              {t('back_to_postiz', 'Back to Postiz')}
+              {t('back_to_postiz', 'Back to Postis')}
             </Button>
           )}
         </div>

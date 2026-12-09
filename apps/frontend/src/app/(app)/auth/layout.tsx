@@ -1,5 +1,3 @@
-import { getT } from '@gitroom/react/translation/get.translation.service.backend';
-
 export const dynamic = 'force-dynamic';
 import { ReactNode } from 'react';
 import loadDynamic from 'next/dynamic';
@@ -14,8 +12,6 @@ export default async function AuthLayout({
 }: {
   children: ReactNode;
 }) {
-  const t = await getT();
-
   return (
     <MantineWrapper>
       <Toaster />
@@ -30,12 +26,7 @@ export default async function AuthLayout({
           </div>
         </div>
         <div className="text-[36px] flex-1 pt-[88px] hidden lg:flex flex-col items-center">
-          <div className="text-center">
-            Over <span className="text-[42px] text-[#FC69FF]">20,000+</span>{' '}
-            Entrepreneurs use
-            <br />
-            Postiz To Grow Their Social Presence
-          </div>
+          <div className="text-center">What users say about upstream Postiz</div>
           <TestimonialComponent />
         </div>
       </div>

@@ -1,34 +1,24 @@
 name: Deploy to AWS
 
-# Asks gitroomhq/postiz-aws to build and deploy this commit (its deploy-postiz
-# workflow). Needs the secret POSTIZ_AWS_DISPATCH_TOKEN: a fine-grained token
-# with Contents read and write on gitroomhq/postiz-aws only.
+# Optional dispatch to the repository configured by the fork maintainer.
+# Set POSTIS_AWS_DEPLOY_REPOSITORY and give POSTIZ_AWS_DISPATCH_TOKEN access to it.
 
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - '**.md'
-      - '.github/**'
-      - 'apps/extension/**'
-      - 'apps/sdk/**'
-      - 'apps/commands/**'
-      - 'Jenkins/**'
-      - 'reports/**'
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   dispatch:
-    if: github.repository == 'gitroomhq/postiz-app'
+    if: github.repository == 'Planeshiffhter/postis' && vars.POSTIS_AWS_DEPLOY_REPOSITORY != ''
     runs-on: ubuntu-latest
     steps:
       - name: Trigger deploy-postiz
         if: env.GH_TOKEN != ''
         env:
+          DEPLOY_REPOSITORY: ${{ vars.POSTIS_AWS_DEPLOY_REPOSITORY }}
           GH_TOKEN: ${{ secrets.POSTIZ_AWS_DISPATCH_TOKEN }}
         run: |
-          gh api repos/gitroomhq/postiz-aws/dispatches \
+          gh api "repos/$DEPLOY_REPOSITORY/dispatches" \
             -f event_type=deploy-postiz \
             -f "client_payload[ref]=${{ github.sha }}"

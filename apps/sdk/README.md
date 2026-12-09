@@ -1,24 +1,17 @@
-# Postiz NodeJS SDK
+# Postis Node SDK
 
-This is the NodeJS SDK for [Postiz](https://postiz.com).
+Use the SDK from this checkout with your instance's API key and public API base URL. The package name is `@postiz/node`.
 
-You can start by installing the package:
-
-```bash
-npm install @postiz/node
-```
-
-## Usage
 ```typescript
-import Postiz from '@postiz/node';
-const postiz = new Postiz('your api key', 'your self-hosted instance (optional)');
+import Postis from '@postiz/node';
+
+const postis = new Postis(
+  process.env.POSTIS_API_KEY!,
+  'http://localhost:4007/api'
+);
+const channels = await postis.integrations();
 ```
 
-The available methods are:
-- `post(posts: CreatePostDto)` - Schedule a post to Postiz
-- `postList(filters: GetPostsDto)` - Get a list of posts
-- `upload(file: Buffer, extension: string)` - Upload a file to Postiz
-- `integrations()` - Get a list of connected channels
-- `deletePost(id: string)` - Delete a post by ID
+Pass the base URL as the second constructor argument or set `POSTIS_API_BASE_URL`. The argument takes precedence. Include the API proxy prefix if your deployment uses one and omit `/public/v1`, which the SDK appends.
 
-Alternatively you can use the SDK with curl, check the [Postiz API documentation](https://docs.postiz.com/public-api) for more information.
+The SDK can schedule posts with `post`, list them with `postList`, upload files with `upload`, list connected channels with `integrations`, and delete posts with `deletePost`. See the [public API documentation](../../README.md#public-api) for a curl example.

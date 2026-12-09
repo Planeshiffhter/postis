@@ -12,11 +12,32 @@ function toQueryString(obj: Record<string, any>): string {
   return params.toString();
 }
 
-export default class Postiz {
-  constructor(
-    private _apiKey: string,
-    private _path = 'https://api.postiz.com'
-  ) {}
+export default class Postis {
+  private readonly _path: string;
+
+  constructor(private _apiKey: string, baseUrl?: string) {
+    const configuredUrl = baseUrl ?? process.env.POSTIS_API_BASE_URL;
+    if (!configuredUrl?.trim()) {
+      throw new Error(
+        'Provide a Postis API base URL or set POSTIS_API_BASE_URL'
+      );
+    }
+
+    const url = new URL(configuredUrl);
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    ) {
+      throw new Error(
+        'Postis API base URL must be an HTTP(S) URL without credentials, a query, or a fragment'
+      );
+    }
+
+    this._path = url.href.replace(/\/+$/, '');
+  }
 
   async post(posts: CreatePostDto) {
     return (

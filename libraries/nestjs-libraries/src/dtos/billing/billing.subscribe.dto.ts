@@ -12,9 +12,6 @@ export class BillingSubscribeDto {
 
   dub: string;
 
-  datafast_session_id: string;
-  datafast_visitor_id: string;
-
   // Facebook pixel cookies (_fbc / _fbp), saved on the subscription for the
   // trial and conversion events. A value that doesn't fit Stripe metadata
   // (500 chars) is dropped instead of failing the checkout.

@@ -16,10 +16,11 @@ dist
 /apps/workers/dist
 /apps/cron/dist
 /apps/commands/dist
+/apps/extension/dist
+/apps/extension/extension.zip
 .devcontainer
 **/.git
 **/*.md
-**/LICENSE
 **/npm-debug.log
 **/*.vscode
 .git

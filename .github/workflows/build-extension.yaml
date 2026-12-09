@@ -21,10 +21,12 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Zip extensions
-        run: FRONTEND_URL=https://platform.postiz.com pnpm run build:extension
+        env:
+          FRONTEND_URL: ${{ vars.FRONTEND_URL || 'http://localhost:4200' }}
+        run: pnpm run build:extension
 
       - name: Upload to Nextcloud
-        if: github.repository == 'gitroomhq/postiz-app' && env.NEXTCLOUD_URL != '' && env.NEXTCLOUD_USERNAME != '' && env.NEXTCLOUD_PASSWORD != ''
+        if: github.repository == 'Planeshiffhter/postis' && env.NEXTCLOUD_URL != '' && env.NEXTCLOUD_USERNAME != '' && env.NEXTCLOUD_PASSWORD != ''
         env:
           NEXTCLOUD_URL: ${{ secrets.NEXTCLOUD_URL }}
           NEXTCLOUD_USERNAME: ${{ secrets.NEXTCLOUD_USERNAME }}

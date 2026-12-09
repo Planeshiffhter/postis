@@ -4,7 +4,6 @@ import { createContext, FC, ReactNode, useContext, useEffect } from 'react';
 interface VariableContextInterface {
   stripeClient: string;
   billingEnabled: boolean;
-  isChatBase: boolean;
   isGeneral: boolean;
   genericOauth: boolean;
   oauthLogoUrl: string;
@@ -18,8 +17,9 @@ interface VariableContextInterface {
   backendUrl: string;
   environment: string;
   discordUrl: string;
+  termsUrl?: string;
+  privacyUrl?: string;
   uploadDirectory: string;
-  facebookPixel: string;
   telegramBotName: string;
   neynarClientId: string;
   appleClientId: string;
@@ -40,7 +40,6 @@ const VariableContext = createContext({
   billingEnabled: false,
   isGeneral: true,
   genericOauth: false,
-  isChatBase: false,
   oauthLogoUrl: '',
   googleAdsId: '',
   googleAdsTrialTracking: '',
@@ -56,7 +55,6 @@ const VariableContext = createContext({
   uploadDirectory: '',
   isSecured: false,
   telegramBotName: '',
-  facebookPixel: '',
   neynarClientId: '',
   appleClientId: '',
   disableImageCompression: false,

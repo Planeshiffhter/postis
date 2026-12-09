@@ -5,7 +5,7 @@ on:
 
 jobs:
   submit:
-    if: github.repository == 'gitroomhq/postiz-app'
+    if: github.repository == 'Planeshiffhter/postis'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +21,9 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Zip extensions
-        run: FRONTEND_URL=https://platform.postiz.com pnpm run build:extension
+        env:
+          FRONTEND_URL: ${{ vars.FRONTEND_URL || 'http://localhost:4200' }}
+        run: pnpm run build:extension
 
       - name: Publish to Chrome Web Store
         if: env.CHROME_EXTENSION_ID != '' && env.CHROME_CLIENT_ID != '' && env.CHROME_CLIENT_SECRET != '' && env.CHROME_REFRESH_TOKEN != ''
