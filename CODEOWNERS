@@ -1,0 +1,8 @@
+# Protected governance, CI, security, and contributor standards
+.github/workflows/ @Planeshiffhter
+scripts/ci/ @Planeshiffhter
+ci/ @Planeshiffhter
+docs/engineering/ @Planeshiffhter
+libraries/nestjs-libraries/src/security/postis-auth-guard.ts @Planeshiffhter
+AGENTS.md @Planeshiffhter
+CONTRIBUTING.md @Planeshiffhter
