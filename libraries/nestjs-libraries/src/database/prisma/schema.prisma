@@ -13,6 +13,7 @@ model Organization {
   name                String
   description         String?
   apiKey              String?
+  postisApiKeyHash    String?              @unique
   paymentId           String?
   streakSince         DateTime?
   createdAt           DateTime             @default(now())
@@ -1843,4 +1844,1595 @@ model Announcement {
   description String
   color       AnnouncementColor @default(INFO)
   createdAt   DateTime          @default(now())
+}
+
+model PostisCoreF01SocialSchedule {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SCHEDULED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_core_f01_state_f01")
+}
+
+model PostisCoreF02ViralHookThread {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("DRAFT")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_core_f02_state_f02")
+}
+
+model PostisCoreF03ShortFormVideoJob {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("QUEUED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  assets PostisCoreF03VideoAsset[]
+
+  @@unique([tenant_id, id])
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_core_f03_state_f03")
+}
+
+model PostisCoreF04CreativeAbExperiment {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("RUNNING")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_core_f04_state_f04")
+}
+
+model PostisCoreF05SocialInboxTriage {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("OPEN")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  messages PostisCoreF05InboxMessage[]
+
+  @@unique([tenant_id, id])
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_core_f05_state_f05")
+}
+
+model PostisCoreF03VideoAsset {
+  id           String    @id @default(uuid())
+  tenant_id    String
+  job_id       String
+  scene_index  Int
+  caption      String
+  duration_sec Int
+  created_at   DateTime  @default(now())
+  deleted_at   DateTime?
+
+  parent PostisCoreF03ShortFormVideoJob @relation(fields: [tenant_id, job_id], references: [tenant_id, id], onDelete: Cascade)
+
+  @@index([tenant_id, job_id, deleted_at])
+  @@map("postis_core_f03_video_assets")
+}
+
+model PostisCoreF05InboxMessage {
+  id            String    @id @default(uuid())
+  tenant_id     String
+  cluster_id    String
+  message_id    String
+  channel       String
+  author_handle String
+  body          String
+  priority      String
+  created_at    DateTime  @default(now())
+  deleted_at    DateTime?
+
+  parent PostisCoreF05SocialInboxTriage @relation(fields: [tenant_id, cluster_id], references: [tenant_id, id], onDelete: Cascade)
+
+  @@unique([tenant_id, message_id])
+  @@index([tenant_id, cluster_id, deleted_at])
+  @@map("postis_core_f05_inbox_messages")
+}
+
+model PostisTenantQuotaLedger {
+  id         String   @id @default(uuid())
+  tenant_id  String
+  feature_id String
+  entity_id  String
+  units      Int
+  created_at DateTime @default(now())
+
+  @@unique([tenant_id, feature_id, entity_id])
+  @@index([tenant_id, feature_id, created_at])
+  @@map("postis_tenant_quota_ledger")
+}
+
+model PostisCoreF06BrandVoiceApproval {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("PENDING_APPROVAL")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_core_f06_state_f06")
+}
+
+model PostisCoreF07AttributionUtmSync {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("DISPATCHED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_core_f07_state_f07")
+}
+
+model PostisCoreF08CompetitorRadar {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ACTIVE")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_core_f08_state_f08")
+}
+
+model PostisReliabilityIncidentsF09 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("VERIFIED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_reliability_incidents_f09")
+}
+
+model PostisAiRoutingTracesF10 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ROUTED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_ai_routing_traces_f10")
+}
+
+model PostisTelemetrySloWindowsF11 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("RECORDED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_telemetry_slo_windows_f11")
+}
+
+model PostisMcpToolInvocationsF12 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("PENDING_APPROVAL")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_mcp_tool_invocations_f12")
+}
+
+model PostisCloudeventsOutboxF13 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("QUEUED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_cloudevents_outbox_f13")
+}
+
+model PostisSearchSyncCheckpointsF14 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SYNCED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_search_sync_checkpoints_f14")
+}
+
+model PostisCiQualitySnapshotsF15 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("PASSED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_ci_quality_snapshots_f15")
+}
+
+model PostisApiKeyGrantsF16 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ACTIVE")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_api_key_grants_f16")
+}
+
+model PostisStoragePartitionCatalogF17 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("PROVISIONED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_storage_partition_catalog_f17")
+}
+
+model PostisSecurityAuditLedgerF18 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SEALED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_security_audit_ledger_f18")
+}
+
+model PostisOnboardingProgressF19 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("IMPORT_PENDING")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_onboarding_progress_f19")
+}
+
+model PostisBillingEntitlementsF20 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ACTIVE")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_billing_entitlements_f20")
+}
+
+model PostisPerfBenchmarkRunsF21 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SLA_PASSED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_perf_benchmark_runs_f21")
+}
+
+model PostisCollabCrdtSnapshotsF22 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SYNCED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_collab_crdt_snapshots_f22")
+}
+
+model PostisReportSchedulesF23 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ACTIVE")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_report_schedules_f23")
+}
+
+model PostisDocumentExportJobsF24 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("RENDERED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_document_export_jobs_f24")
+}
+
+model PostisExperimentAssignmentsF25 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("EVALUATED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_experiment_assignments_f25")
+}
+
+model PostisCommsDeliveryLogF26 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ENQUEUED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_comms_delivery_log_f26")
+}
+
+model PostisEnterpriseScimSyncF27 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SYNCED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_enterprise_scim_sync_f27")
+}
+
+model PostisGraphSyncEntitiesF28 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("INDEXED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_graph_sync_entities_f28")
+}
+
+model PostisAudioMediaSessionsF29 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("STREAMING")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_audio_media_sessions_f29")
+}
+
+model PostisOcrExtractionJobsF30 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("EXTRACTED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_ocr_extraction_jobs_f30")
+}
+
+model PostisDeploymentReleaseMetaF31 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("RECONCILED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_deployment_release_meta_f31")
+}
+
+model PostisInstalledExtensionsF32 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ACTIVE")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_installed_extensions_f32")
+}
+
+model PostisI18nOverrideBundlesF33 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("PUBLISHED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_i18n_override_bundles_f33")
+}
+
+model PostisMobileSyncCursorsF34 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SYNCED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_mobile_sync_cursors_f34")
+}
+
+model PostisAutonomousAgentRunsF35 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("PLANNED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_autonomous_agent_runs_f35")
+}
+
+model PostisRegionalShardDirectoryF36 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ROUTED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_regional_shard_directory_f36")
+}
+
+model PostisEcosystemFederationLinksF37 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("NEGOTIATED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_ecosystem_federation_links_f37")
+}
+
+model PostisWebWorkspaceSessionsF38 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ACTIVE")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_web_workspace_sessions_f38")
+}
+
+model PostisDesktopSyncStateF39 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SYNCED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_desktop_sync_state_f39")
+}
+
+model PostisPlatformIntegrationBindingsF40 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("BOUND")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_platform_integration_bindings_f40")
+}
+
+model PostisAgencyClientPortalsF41 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ACTIVE")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_agency_client_portals_f41")
+}
+
+model PostisComplianceApprovalGatesF42 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("PENDING_REVIEW")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_compliance_approval_gates_f42")
+}
+
+model PostisRevenueAttributionLinksF43 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("TRACKED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_revenue_attribution_links_f43")
+}
+
+model PostisProgrammaticVideoJobsF44 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("QUEUED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_programmatic_video_jobs_f44")
+}
+
+model PostisGenerativeVisualAssetsF45 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("VERIFIED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_generative_visual_assets_f45")
+}
+
+model PostisSupportTicketEscalationsF46 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ESCALATED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_support_ticket_escalations_f46")
+}
+
+model PostisRateLimitOrchestrationsF47 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SCHEDULED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_rate_limit_orchestrations_f47")
+}
+
+model PostisExecGhostwritingQueuesF48 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("DRAFT_PENDING_EXEC")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_exec_ghostwriting_queues_f48")
+}
+
+model PostisThreadCarouselCompilationsF49 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("COMPILED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_thread_carousel_compilations_f49")
+}
+
+model PostisFirstCommentAutoLinksF50 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ARMED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_first_comment_auto_links_f50")
+}
+
+model PostisEvergreenRecycleQueueF51 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SCHEDULED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_evergreen_recycle_queue_f51")
+}
+
+model PostisClaimTruthGuardsF52 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("VERIFIED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_claim_truth_guards_f52")
+}
+
+model PostisCrdtCalendarSessionsF53 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SYNCED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_crdt_calendar_sessions_f53")
+}
+
+model PostisPaidBoostTriggersF54 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ARMED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_paid_boost_triggers_f54")
+}
+
+model PostisCompetitorSovTrackersF55 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("TRACKING")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_competitor_sov_trackers_f55")
+}
+
+model PostisWormArchiveExportsF56 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("WORM_SEALED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_worm_archive_exports_f56")
+}
+
+model PostisInboxPriorityTriageF57 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("PRIORITIZED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_inbox_priority_triage_f57")
+}
+
+model PostisAbCreativeLabF58 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("RUNNING")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_ab_creative_lab_f58")
+}
+
+model PostisCommunityRuleLintsF59 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("CLEARED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_community_rule_lints_f59")
+}
+
+model PostisCulturalAdaptationsF60 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("ADAPTED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_cultural_adaptations_f60")
+}
+
+model PostisCrisisKillSwitchesF61 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("FROZEN")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_crisis_kill_switches_f61")
+}
+
+model PostisUgcRightsVaultF62 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("CLEARED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_ugc_rights_vault_f62")
+}
+
+model PostisExecClientReportsF63 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("GENERATED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_exec_client_reports_f63")
+}
+
+model PostisNewsletterDigestsF64 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("DIGEST_READY")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_newsletter_digests_f64")
+}
+
+model PostisBulkPostSyncF65 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SYNCED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_bulk_post_sync_f65")
+}
+
+model PostisWcagAltCaptionF66 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("COMPLIANT")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_wcag_alt_caption_f66")
+}
+
+model PostisDealSignalListeningF67 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SQL_QUALIFIED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_deal_signal_listening_f67")
+}
+
+model PostisAgencyBrandBillingF68 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("INVOICE_DRAFTED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_agency_brand_billing_f68")
+}
+
+model PostisOAuthTokenHealthF69 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("HEALTHY")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_oauth_token_health_f69")
+}
+
+model PostisEnterpriseMcpGuardF70 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("DRAFT_CREATED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_enterprise_mcp_guard_f70")
+}
+
+model PostisUtmTaxonomyF71 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("GOVERNED_CLEAN")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_utm_taxonomy_f71")
+}
+
+model PostisMediaSemanticSearchF72 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("INDEXED_READY")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_media_semantic_search_f72")
+}
+
+model PostisLaunchWarRoomF73 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("COUNTDOWN_ARMED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_launch_war_room_f73")
+}
+
+model PostisSovereignPodsF74 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("REGION_PINNED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_sovereign_pods_f74")
+}
+
+model PostisDmLeadFunnelsF75 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("FUNNEL_ACTIVE")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_dm_lead_funnels_f75")
+}
+
+model PostisBestTimeMlF76 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SLOT_PREDICTED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_best_time_ml_f76")
+}
+
+model PostisTauriOfflineSyncF77 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SYNCED_ONLINE")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_tauri_offline_sync_f77")
+}
+
+model PostisMeridianRevosBlueprintF78 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("SUITE_SYNCED")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_meridian_revos_blueprint_f78")
+}
+
+model PostisOpenWeightRegistryF79 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("APPROVED_COMMERCIAL")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_open_weight_registry_f79")
+}
+
+model PostisAutonomousNlExecF80 {
+  id                String    @id @default(uuid())
+  tenant_id         String
+  idempotency_key   String
+  version           Int       @default(1)
+  status            String    @default("HITL_PREVIEW_PENDING")
+  payload_json      Json
+  audit_checksum    String
+  degraded_fallback Boolean   @default(false)
+  latency_ms        Int       @default(0)
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  deleted_at        DateTime?
+
+  @@unique([tenant_id, idempotency_key])
+  @@index([tenant_id, status, deleted_at])
+  @@map("postis_autonomous_nl_exec_f80")
+}
+
+model PostisRevision {
+  tenant_id         String
+  feature_id        String
+  entity_id         String
+  version           Int
+  status            String
+  previous_checksum String
+  audit_checksum    String
+  proof             String
+  published_at      DateTime?
+  created_at        DateTime  @default(now())
+
+  @@id([tenant_id, feature_id, entity_id, version])
+  @@index([published_at, created_at])
+  @@map("postis_revision")
 }

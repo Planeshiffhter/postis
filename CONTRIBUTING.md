@@ -1,12 +1,9 @@
 # Contributing to Postis
 
-See the [README](README.md#run-the-workspace-directly) for local development. Use [Discussions](https://github.com/Planeshiffhter/postis/discussions) for questions or to discuss larger changes. Report security issues through the [security policy](SECURITY.md).
+All human and automated contributors must follow `AGENTS.md` and `docs/engineering/verification.md`.
 
-Fork the repository, create a feature branch, and open a pull request against `main`. Include the problem you addressed, any changes users need to know about, and the checks you ran. For UI changes, include screenshots when they help explain the change.
-
-Run `pnpm run build` before submitting build-sensitive changes.
-
-## AI
-
-To ensure the quality and maintainability of the codebase, **we do not accept Pull Requests generated primarily by AI tools** (e.g., ChatGPT, GitHub Copilot, Claude Code, etc.).
-All contributions must be the original work of the author. We reserve the right to close any PR that appears to be AI-generated without further review.
+## Pull Request Requirements
+- Complete all 4 vertical layers (Persistence, Domain/Crypto, Fail-Closed Auth API, Accessible UI + Positive/Negative Tests).
+- Use `.github/pull_request_template.md` and include exact verification commands, observed outputs, and negative-case proof.
+- Reference master tracking issues with `Part of #1` or `Part of #2` — never `Closes` or `Fixes`.
+- Keep incomplete PRs in Draft until `Postis Policy` and `Postis Verification Gate` pass with 0 errors and 0 skipped tests.
