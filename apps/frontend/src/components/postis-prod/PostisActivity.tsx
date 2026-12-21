@@ -14,8 +14,12 @@ type Row = {
 };
 const base = '/api/v2/postis';
 export function PostisActivity() {
-  const request = useFetch();
   const user = useUser();
+  return <WorkspaceActivity key={user?.orgId} />;
+}
+
+function WorkspaceActivity() {
+  const request = useFetch();
   const [attempt, retry] = useState(0);
   const [selected, choose] = useState('');
   const [state, set] = useState<{
@@ -30,12 +34,14 @@ export function PostisActivity() {
     const run = async () => {
       set({});
       const access = await request(base + '/access/session', { signal });
+      if (signal.aborted) return;
       if (!access.ok)
         throw new Error('Sign in again to see workspace activity.');
       const { token } = await access.json();
       if (!token) throw new Error('Session unavailable.');
       const options = { signal, headers: { Authorization: 'Bearer ' + token } };
       const res = await request(base + '/activity', options);
+      if (signal.aborted) return;
       if (res.status === 503 || res.status === 429) {
         set({ degraded: true });
         return;
@@ -74,7 +80,7 @@ export function PostisActivity() {
         });
     });
     return () => abort.abort();
-  }, [attempt, request, selected, user?.orgId]);
+  }, [attempt, request, selected]);
   return (
     <section className="p-6" aria-labelledby="activity-title">
       <header className="flex items-center justify-between">
@@ -103,12 +109,15 @@ export function PostisActivity() {
             Select a record to follow live changes. Showing the last 50
             revisions.
           </p>
-          {selected && (
-            <p role="status">
-              {selected} · {state.live ?? 'Connecting…'}{' '}
-              <button onClick={() => choose('')}>Stop updates</button>
-            </p>
-          )}
+          {selected &&
+            state.rows.some(
+              (r) => r.feature_id + '/' + r.entity_id === selected
+            ) && (
+              <p role="status">
+                {selected} · {state.live ?? 'Connecting…'}{' '}
+                <button onClick={() => choose('')}>Stop updates</button>
+              </p>
+            )}
           <ul>
             {state.rows.map((r) => (
               <li

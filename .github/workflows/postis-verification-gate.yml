@@ -118,3 +118,8 @@ jobs:
 
       - name: Verify PostgreSQL schema and Redis delivery
         run: pnpm run test:postis:integration
+
+      - name: Exercise the workspace activity UI in Chromium
+        run: |
+          pnpm exec playwright install --only-shell chromium
+          pnpm run test:postis:browser
