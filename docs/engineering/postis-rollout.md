@@ -52,3 +52,15 @@ Run `pnpm run verify:postis`, `pnpm exec tsc -p apps/frontend/tsconfig.json --no
 ## Browser regression
 
 After the integration command has migrated the disposable database, run `pnpm exec playwright install --only-shell chromium` and `pnpm run test:postis:browser` with the same loopback service URLs. For an existing local Chromium installation, set `POSTIS_TEST_CHROMIUM` to its absolute executable path instead of downloading a browser. The runner bundles the actual React activity component and starts Nest on a random local port. A signed, path-scoped test session establishes workspace context at the access endpoint. The normal activity API then receives a short-lived bearer credential. The test checks denial, empty state, subscription, live updates, deletion, workspace switching and revoked membership. It removes the test tenant and its records on exit. This focused test does not exercise the Postiz login page, external providers or the Temporal worker.
+
+## Adopting the shared interfaces on an existing feature branch
+
+The original feature services were generated against `70978cb`. A clean Git merge does not migrate these callers. Run the following checks before exposing a controller.
+
+1. Extract the batch database interface from the first service into a shared module or use generated Prisma types. Importing a sibling service breaks independent builds.
+2. Inject the Redis client or an application-scoped `TenantResilience` provider. For a custom budget, pass the client first to `TenantRateLimiter` and `TenantCircuitBreaker`, then the existing capacity and window arguments. Preserve F07's distinct rate. Await consumption, open state, failure recording, degraded reads and writes. Replace the process-local degraded set with the expiring Redis state. A promise in a boolean test can block valid requests or skip an intended failure path.
+3. For F05 use the repository's per-record revision chain. Remove the cross-cluster `previousChecksum` argument and its independent verification. Prove two unrelated clusters and a second revision both verify. Make the child-message and scene writes atomic with their parent or provide an explicit recovery path.
+4. For F69 and F77 use a server-owned stable record ID in both the encryption and decryption context. Allocate it before encryption and bind the write to that ID, or encrypt from within the repository transaction after it has allocated the ID. Do not substitute an arbitrary request key, workspace label or constant. Keep ciphertext out of public responses.
+5. Inject the guard before the service in each controller spec. Type-check the specs and prove positive and negative HTTP requests through the actual module. Exercise the async failure paths with disposable Redis and PostgreSQL, including a retry after deletion.
+
+After integrating the feature patch, run the verification commands above again. The shared gate includes `tests/pr80` when that directory exists. Keep each feature disabled until its workflow passes with the target application and the other features it depends on.
