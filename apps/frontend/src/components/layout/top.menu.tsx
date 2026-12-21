@@ -82,6 +82,27 @@ export const useMenuItem = () => {
       path: '/analytics',
     },
     {
+      path: '/postis-prod',
+      name: t('postis_activity', 'Workspace activity'),
+      hide: process.env.NEXT_PUBLIC_POSTIS_ACTIVITY !== 'true',
+      icon: (
+        <svg
+          aria-hidden="true"
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path
+            d="M2 12h5l3-9 4 18 3-9h5"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ),
+    },
+    {
       name: t('media', 'Media'),
       icon: (
         <svg

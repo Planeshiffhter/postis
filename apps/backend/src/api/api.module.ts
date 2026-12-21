@@ -1,3 +1,14 @@
+import { PostisAuthGuard } from '@gitroom/nestjs-libraries/security/postis-auth-guard';
+import { PrismaService } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
+import {
+  PostisRuntime,
+  enabledFeatures,
+} from './routes/prod-batch1/postis-runtime';
+import {
+  ActivityGuard,
+  PostisAccessController,
+  PostisActivityController,
+} from './routes/prod-batch1/postis-activity.controller';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { AuthController } from '@gitroom/backend/api/routes/auth.controller';
 import { AuthService } from '@gitroom/backend/services/auth/auth.service';
@@ -57,7 +68,9 @@ import { WalletProvider } from '@gitroom/backend/services/auth/providers/wallet.
 import { OauthProvider } from '@gitroom/backend/services/auth/providers/oauth.provider';
 import { StripeController } from '@gitroom/backend/api/routes/stripe.controller';
 
+const postisEnabled = !process.env.MCP_ONLY && enabledFeatures().length > 0;
 const authenticatedController = [
+  ...(postisEnabled ? [PostisAccessController] : []),
   UsersController,
   AnalyticsController,
   IntegrationsController,
@@ -100,9 +113,21 @@ const authenticatedController = [
         OAuthController,
         MediaWidgetController,
         ClippingWidgetController,
+        ...(postisEnabled ? [PostisActivityController] : []),
         ...authenticatedController,
       ],
   providers: [
+    ...(postisEnabled
+      ? [
+          PostisRuntime,
+          ActivityGuard,
+          {
+            provide: PostisAuthGuard,
+            useFactory: (db: PrismaService) => new PostisAuthGuard(db),
+            inject: [PrismaService],
+          },
+        ]
+      : []),
     AuthService,
     StripeService,
     PaymentService,

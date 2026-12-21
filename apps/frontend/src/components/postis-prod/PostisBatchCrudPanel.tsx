@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import { readRevisions } from './activity-stream';
+import { useUser } from '@gitroom/frontend/components/layout/user.context';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
 
 export interface PostisBatchRecord {
   id: string;
@@ -75,6 +77,8 @@ export function PostisBatchCrudPanel({
   tabs,
   authToken,
 }: PostisBatchCrudPanelProps) {
+  const org = useUser()?.orgId;
+  const streamRef = useRef<AbortController | null>(null);
   const [activeKey, setActiveKey] = useState<string>(tabs[0]?.key ?? '');
   const [records, setRecords] = useState<PostisBatchRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -91,7 +95,14 @@ export function PostisBatchCrudPanel({
 
   const activeTab = tabs.find((t) => t.key === activeKey) ?? tabs[0];
 
+  useEffect(
+    () => () => streamRef.current?.abort(),
+    [activeKey, org, authToken]
+  );
   const handleSelectTab = (key: string) => {
+    streamRef.current?.abort();
+    setStreamOutput({});
+    setRecords([]);
     setActiveKey(key);
     const nextTab = tabs.find((t) => t.key === key) ?? tabs[0];
     setDraftJson(JSON.stringify(nextTab.defaultBody(), null, 2));
@@ -151,6 +162,11 @@ export function PostisBatchCrudPanel({
         bodyObj = JSON.parse(draftJson) as Record<string, unknown>;
       } else {
         bodyObj = activeTab.defaultBody();
+      }
+      if (activeKey === 'R12-F76') {
+        if (!org)
+          throw new Error('Select an active workspace before training.');
+        bodyObj.trainingTenantScope = org;
       }
       const res = await fetch(activeTab.endpoint, {
         method: 'POST',
@@ -223,32 +239,30 @@ export function PostisBatchCrudPanel({
   };
 
   const handleStream = async (id: string) => {
-    if (!activeTab) return;
+    streamRef.current?.abort();
+    const stream = new AbortController();
+    streamRef.current = stream;
     setError(null);
     try {
-      const res = await fetch(`${activeTab.endpoint}/${id}/stream`, {
-        method: 'GET',
-        credentials: 'include',
-        headers: buildHeaders(authToken),
-      });
-      if (!res.ok) {
-        throw new Error(
-          await parseErrorDetail(res, `Failed streaming ${activeTab.key}`)
-        );
-      }
-      const rawText = await res.text();
-      let display = rawText;
-      try {
-        const parsed = JSON.parse(rawText) as { data?: string };
-        if (typeof parsed.data === 'string') {
-          display = parsed.data;
+      const res = await fetch(
+        '/api/v2/postis/activity/' +
+          encodeURIComponent(activeKey) +
+          '/' +
+          encodeURIComponent(id) +
+          '/stream',
+        {
+          headers: { ...buildHeaders(authToken), Accept: 'text/event-stream' },
+          credentials: 'include',
+          signal: stream.signal,
         }
-      } catch {
-        // raw SSE text
-      }
-      setStreamOutput((prev) => ({ ...prev, [id]: display }));
+      );
+      await readRevisions(res, (event) => {
+        if (!stream.signal.aborted)
+          setStreamOutput({ [id]: event.status + ' · v' + event.version });
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Stream failed');
+      if (!stream.signal.aborted)
+        setError(err instanceof Error ? err.message : 'Stream failed');
     }
   };
 

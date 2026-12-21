@@ -13,6 +13,7 @@ model Organization {
   name                String
   description         String?
   apiKey              String?
+  postisApiKeyHash    String?              @unique
   paymentId           String?
   streakSince         DateTime?
   createdAt           DateTime             @default(now())
@@ -1897,6 +1898,9 @@ model PostisCoreF03ShortFormVideoJob {
   updated_at        DateTime  @updatedAt
   deleted_at        DateTime?
 
+  assets PostisCoreF03VideoAsset[]
+
+  @@unique([tenant_id, id])
   @@unique([tenant_id, idempotency_key])
   @@index([tenant_id, status, deleted_at])
   @@map("postis_core_f03_state_f03")
@@ -1935,6 +1939,9 @@ model PostisCoreF05SocialInboxTriage {
   updated_at        DateTime  @updatedAt
   deleted_at        DateTime?
 
+  messages PostisCoreF05InboxMessage[]
+
+  @@unique([tenant_id, id])
   @@unique([tenant_id, idempotency_key])
   @@index([tenant_id, status, deleted_at])
   @@map("postis_core_f05_state_f05")
@@ -1949,6 +1956,8 @@ model PostisCoreF03VideoAsset {
   duration_sec Int
   created_at   DateTime  @default(now())
   deleted_at   DateTime?
+
+  parent PostisCoreF03ShortFormVideoJob @relation(fields: [tenant_id, job_id], references: [tenant_id, id], onDelete: Cascade)
 
   @@index([tenant_id, job_id, deleted_at])
   @@map("postis_core_f03_video_assets")
@@ -1966,6 +1975,8 @@ model PostisCoreF05InboxMessage {
   created_at    DateTime  @default(now())
   deleted_at    DateTime?
 
+  parent PostisCoreF05SocialInboxTriage @relation(fields: [tenant_id, cluster_id], references: [tenant_id, id], onDelete: Cascade)
+
   @@unique([tenant_id, message_id])
   @@index([tenant_id, cluster_id, deleted_at])
   @@map("postis_core_f05_inbox_messages")
@@ -1979,6 +1990,7 @@ model PostisTenantQuotaLedger {
   units      Int
   created_at DateTime @default(now())
 
+  @@unique([tenant_id, feature_id, entity_id])
   @@index([tenant_id, feature_id, created_at])
   @@map("postis_tenant_quota_ledger")
 }
@@ -3406,4 +3418,21 @@ model PostisAutonomousNlExecF80 {
   @@unique([tenant_id, idempotency_key])
   @@index([tenant_id, status, deleted_at])
   @@map("postis_autonomous_nl_exec_f80")
+}
+
+model PostisRevision {
+  tenant_id         String
+  feature_id        String
+  entity_id         String
+  version           Int
+  status            String
+  previous_checksum String
+  audit_checksum    String
+  proof             String
+  published_at      DateTime?
+  created_at        DateTime  @default(now())
+
+  @@id([tenant_id, feature_id, entity_id, version])
+  @@index([published_at, created_at])
+  @@map("postis_revision")
 }

@@ -7,14 +7,15 @@ const config: Config = {
   testMatch: [
     '<rootDir>/tests/ci/**/*.spec.ts',
     '<rootDir>/tests/security/**/*.spec.ts',
+    '<rootDir>/tests/foundation/**/*.spec.ts',
+    '<rootDir>/tests/foundation/**/*.spec.tsx',
     '<rootDir>/tests/pr80/**/*.spec.ts',
   ],
   transform: {
     '^.+\\.tsx?$': [
       'ts-jest',
       {
-        isolatedModules: true,
-        tsconfig: '<rootDir>/tsconfig.base.json',
+        tsconfig: '<rootDir>/tsconfig.foundation.json',
       },
     ],
   },

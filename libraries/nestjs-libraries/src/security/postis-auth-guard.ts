@@ -21,7 +21,7 @@ export interface PrismaAuthLookupLike {
   organization?: {
     findFirst: (args: {
       where: Record<string, unknown>;
-    }) => Promise<{ id: string; apiKey?: string | null } | null>;
+    }) => Promise<{ id: string } | null>;
   };
   userOrganization?: {
     findFirst: (args: { where: Record<string, unknown> }) => Promise<{
@@ -80,7 +80,7 @@ const ROLE_WEIGHT: Record<PostisRole, number> = {
 
 const VALID_ROLES = new Set<string>(['viewer', 'editor', 'admin', 'owner']);
 
-function mapPrismaRoleToPostisRole(dbRole: string): PostisRole[] {
+export function mapPrismaRoleToPostisRole(dbRole: string): PostisRole[] {
   const upper = dbRole.toUpperCase();
   if (upper === 'SUPERADMIN') {
     return ['owner'];
@@ -101,7 +101,13 @@ function getHeader(
   const lower = name.toLowerCase();
   for (const [key, val] of Object.entries(headers)) {
     if (key.toLowerCase() === lower) {
-      return Array.isArray(val) ? val[0] : val;
+      if (Array.isArray(val))
+        throw new PostisAuthError(
+          401,
+          'UNAUTHENTICATED',
+          'Ambiguous authentication header'
+        );
+      return val;
     }
   }
   return undefined;
@@ -181,7 +187,13 @@ export class PostisAuthGuard {
       .update(`${headerB64}.${payloadB64}`, 'utf8')
       .digest('base64url');
 
-    if (!constantTimeEquals(sigB64, expectedSig)) {
+    if (
+      headerB64 !==
+        Buffer.from(
+          JSON.stringify({ alg: 'HS256', typ: 'POSTIS-AUTH' })
+        ).toString('base64url') ||
+      !constantTimeEquals(sigB64, expectedSig)
+    ) {
       throw new PostisAuthError(
         401,
         'UNAUTHENTICATED',
@@ -211,7 +223,14 @@ export class PostisAuthGuard {
       !claims.actorId.trim() ||
       !Array.isArray(claims.roles) ||
       typeof claims.expiresAtSec !== 'number' ||
-      claims.expiresAtSec < nowSec
+      !Number.isSafeInteger(claims.expiresAtSec) ||
+      !Number.isSafeInteger(claims.issuedAtSec) ||
+      claims.issuedAtSec > nowSec + 30 ||
+      claims.expiresAtSec <= claims.issuedAtSec ||
+      claims.expiresAtSec - claims.issuedAtSec > 3600 ||
+      !['bearer', 'session', 'api_key'].includes(claims.authMethod) ||
+      !claims.roles.every((r) => VALID_ROLES.has(r)) ||
+      claims.expiresAtSec <= nowSec
     ) {
       throw new PostisAuthError(
         401,
@@ -223,9 +242,8 @@ export class PostisAuthGuard {
     return claims;
   }
 
-  public authenticateRequest(req: AuthRequestLike): AuthenticatedPrincipal {
+  private authenticateRequest(req: AuthRequestLike): AuthenticatedPrincipal {
     const authHeader = getHeader(req.headers, 'authorization');
-    const apiKeyHeader = getHeader(req.headers, 'x-api-key');
     const cookieHeader = getHeader(req.headers, 'cookie');
 
     let rawToken: string | undefined;
@@ -234,8 +252,6 @@ export class PostisAuthGuard {
         .trim()
         .replace(/^Bearer\s+/i, '')
         .trim();
-    } else if (apiKeyHeader && apiKeyHeader.trim()) {
-      rawToken = apiKeyHeader.trim();
     } else if (cookieHeader) {
       const match = /(?:^|;\s*)postis_session=([^;]+)/.exec(cookieHeader);
       if (match) {
@@ -264,92 +280,86 @@ export class PostisAuthGuard {
     return claims;
   }
 
-  /**
-   * Async production auth resolver wired directly to PrismaService:
-   * - Supports SHA-256 DB API-key lookup against prisma.organization
-   * - Verifies session/Bearer tokens and cross-checks prisma.userOrganization membership when Prisma is bound
-   * - Strictly fail-closed on missing, invalid, disabled, or cross-tenant credentials
-   */
   public async authenticateRequestAsync(
     req: AuthRequestLike
   ): Promise<AuthenticatedPrincipal> {
-    const apiKeyHeader = getHeader(req.headers, 'x-api-key')?.trim();
-    const authHeader = getHeader(req.headers, 'authorization')?.trim();
-    const cookieHeader = getHeader(req.headers, 'cookie');
-
-    // 1. Real DB API key lookup via SHA-256 lookupHash against prisma.organization
-    if (
-      apiKeyHeader &&
-      !apiKeyHeader.includes('.') &&
-      this.prisma?.organization
-    ) {
-      const lookupHash = sha256Hex(apiKeyHeader);
-      const org = await this.prisma.organization.findFirst({
-        where: {
-          OR: [{ apiKey: lookupHash }, { apiKey: apiKeyHeader }],
-          deletedAt: null,
-        },
-      });
-      if (!org) {
-        throw new PostisAuthError(
-          401,
-          'UNAUTHENTICATED',
-          'Invalid or revoked organization API key'
-        );
-      }
-      const xTenantId = getHeader(req.headers, 'x-tenant-id');
-      if (xTenantId && xTenantId.trim() !== org.id) {
-        throw new PostisAuthError(
-          403,
-          'TENANT_HEADER_MISMATCH',
-          'x-tenant-id header does not match authenticated tenant'
-        );
-      }
-      const nowSec = Math.floor(Date.now() / 1000);
-      return {
-        tenantId: org.id,
-        actorId: `api-key:${org.id}`,
-        roles: ['admin'],
-        authMethod: 'api_key',
-        issuedAtSec: nowSec,
-        expiresAtSec: nowSec + 300,
-      };
-    }
-
-    // 2. Signed Bearer token / signed API key / signed session cookie
-    if (!authHeader && !apiKeyHeader && !cookieHeader) {
+    const apiKey = getHeader(req.headers, 'x-api-key')?.trim();
+    const auth = getHeader(req.headers, 'authorization');
+    const session = /(?:^|;\s*)postis_session=/.test(
+      getHeader(req.headers, 'cookie') ?? ''
+    );
+    if (Number(!!apiKey) + Number(!!auth) + Number(session) !== 1) {
       throw new PostisAuthError(
         401,
         'UNAUTHENTICATED',
-        'Valid Bearer token, API key, or signed session cookie is required'
+        'Exactly one credential is required'
       );
     }
-
-    const principal = this.authenticateRequest(req);
-
-    // 3. When Prisma userOrganization is available and session auth is used, verify live DB membership
-    if (principal.authMethod === 'session' && this.prisma?.userOrganization) {
-      const membership = await this.prisma.userOrganization.findFirst({
-        where: {
-          userId: principal.actorId,
-          organizationId: principal.tenantId,
-          disabled: false,
-        },
+    if (apiKey) {
+      if (
+        !this.prisma?.organization ||
+        apiKey.length < 32 ||
+        apiKey.length > 256
+      )
+        throw new PostisAuthError(401, 'UNAUTHENTICATED', 'Invalid API key');
+      const org = await this.prisma.organization.findFirst({
+        where: { postisApiKeyHash: sha256Hex(apiKey), deletedAt: null },
       });
-      if (!membership) {
+      if (!org)
+        throw new PostisAuthError(
+          401,
+          'UNAUTHENTICATED',
+          'Invalid or revoked API key'
+        );
+      const requested = getHeader(req.headers, 'x-tenant-id');
+      if (requested && requested.trim() !== org.id)
         throw new PostisAuthError(
           403,
-          'TENANT_MISMATCH',
-          'Active organization membership not found for session user'
+          'TENANT_HEADER_MISMATCH',
+          'Invalid tenant'
         );
-      }
+      const now = Math.floor(Date.now() / 1000);
       return {
-        ...principal,
-        roles: mapPrismaRoleToPostisRole(membership.role),
+        tenantId: org.id,
+        actorId: 'api-key:' + org.id,
+        roles: ['editor'],
+        authMethod: 'api_key',
+        issuedAtSec: now,
+        expiresAtSec: now + 300,
       };
     }
-
-    return principal;
+    const principal = this.authenticateRequest(req);
+    if (principal.authMethod !== (session ? 'session' : 'bearer'))
+      throw new PostisAuthError(
+        401,
+        'UNAUTHENTICATED',
+        'Wrong credential type'
+      );
+    const member = await this.prisma?.userOrganization?.findFirst({
+      where: {
+        userId: principal.actorId,
+        organizationId: principal.tenantId,
+        disabled: false,
+        organization: { deletedAt: null },
+        user: { activated: true, deletedAt: null },
+      },
+    });
+    if (
+      !member ||
+      member.disabled ||
+      member.userId !== principal.actorId ||
+      member.organizationId !== principal.tenantId
+    )
+      throw new PostisAuthError(
+        403,
+        'TENANT_MISMATCH',
+        'Active membership required'
+      );
+    const cap = mapPrismaRoleToPostisRole(member.role)[0];
+    const roles = principal.roles.map((role) =>
+      ROLE_WEIGHT[role] <= ROLE_WEIGHT[cap] ? role : cap
+    );
+    return { ...principal, roles };
   }
 
   private enforceAuthorization(
@@ -384,19 +394,6 @@ export class PostisAuthGuard {
     }
 
     return principal;
-  }
-
-  public authorize(
-    req: AuthRequestLike,
-    requiredRole: PostisRole,
-    requestedTenantId?: string
-  ): AuthenticatedPrincipal {
-    const principal = this.authenticateRequest(req);
-    return this.enforceAuthorization(
-      principal,
-      requiredRole,
-      requestedTenantId
-    );
   }
 
   public async authorizeAsync(

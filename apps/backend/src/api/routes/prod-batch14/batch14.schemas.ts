@@ -11,7 +11,12 @@ export const createWcagAltCaptionSchema = z.object({
 
 export const updateWcagAltCaptionSchema = z.object({
   expectedVersion: z.number().int().positive(),
-  status: z.enum(['COMPLIANT', 'NEEDS_HUMAN_ALT_REVIEW', 'BLOCKED', 'EXEMPTED']),
+  status: z.enum([
+    'COMPLIANT',
+    'NEEDS_HUMAN_ALT_REVIEW',
+    'BLOCKED',
+    'EXEMPTED',
+  ]),
   altText: z.string().min(1).max(1000).optional(),
 });
 

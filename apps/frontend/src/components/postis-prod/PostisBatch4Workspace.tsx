@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import type { ProdPanelState } from './SocialSchedulerPanel';
+import type { ProdPanelState } from './panel-state';
 
 export interface Batch4FeatureTabConfig {
   id: 'R12-F16' | 'R12-F17' | 'R12-F18' | 'R12-F19' | 'R12-F20';
@@ -73,7 +73,6 @@ const BATCH4_TABS: Batch4FeatureTabConfig[] = [
       billingWindow: '2026-12',
       consumedUnits: 1200,
       stripeWebhookPayload: '{"event":"usage.reported"}',
-      stripeSignatureHex: '0000000000000000',
     }),
   },
 ];
@@ -101,6 +100,7 @@ export function PostisBatch4Workspace({
   initialRecords = [],
   initialError,
 }: PostisBatch4WorkspaceProps) {
+  const [credential, setCredential] = useState('');
   const [activeTab, setActiveTab] =
     useState<Batch4FeatureTabConfig['id']>(initialTab);
   const [panelState, setPanelState] = useState<ProdPanelState>(initialState);
@@ -172,7 +172,12 @@ export function PostisBatch4Workspace({
         credentials: 'include',
         method: 'POST',
         headers,
-        body: JSON.stringify(tabConfig.sampleCreatePayload()),
+        body: JSON.stringify({
+          ...tabConfig.sampleCreatePayload(),
+          ...(activeTab === 'R12-F20'
+            ? { stripeSignatureHex: credential.trim() }
+            : {}),
+        }),
       });
       if (!res.ok) {
         throw new Error(`Create failed: HTTP ${res.status}`);
@@ -221,8 +226,20 @@ export function PostisBatch4Workspace({
             Active: {tabConfig.id} — {tabConfig.title}
           </p>
         </div>
+        {activeTab === 'R12-F20' && (
+          <label>
+            Verified webhook signature
+            <input
+              type="password"
+              autoComplete="off"
+              value={credential}
+              onChange={(e) => setCredential(e.target.value)}
+            />
+          </label>
+        )}
         <button
           type="button"
+          disabled={activeTab === 'R12-F20' && !credential.trim()}
           onClick={() => void handleCreate()}
           className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white"
         >
@@ -235,7 +252,10 @@ export function PostisBatch4Workspace({
           <button
             key={tab.id}
             type="button"
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => {
+              setCredential('');
+              setActiveTab(tab.id);
+            }}
             className={`rounded px-2.5 py-1 text-xs border ${
               tab.id === activeTab
                 ? 'bg-gray-900 text-white'

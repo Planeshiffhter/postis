@@ -28,7 +28,6 @@ const FEATURE_TABS: Array<{
       accountHandle: '@postis_app',
       platform: 'linkedin',
       modelEngine: 'LightGBM',
-      trainingTenantScope: 'tenant-local',
       historicalPostCount: 140,
       predictedSlotAccuracy: 0.87,
     }),

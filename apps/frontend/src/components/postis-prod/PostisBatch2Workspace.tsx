@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import type { ProdPanelState } from './SocialSchedulerPanel';
+import type { ProdPanelState } from './panel-state';
 
 export interface Batch2ItemSummary {
   id: string;

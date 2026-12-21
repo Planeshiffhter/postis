@@ -1,145 +1,155 @@
 import {
   PostisAuthError,
   PostisAuthGuard,
+  PostisRole,
+  sha256Hex,
   signPostisToken,
 } from '../../libraries/nestjs-libraries/src/security/postis-auth-guard';
+import { randomBytes } from 'node:crypto';
 
-const TEST_SECRET = 'unit-test-hmac-secret-256bit-key';
-
-describe('PostisAuthGuard (Fail-Closed Server-Side Auth, Tenant Isolation & RBAC)', () => {
-  const guard = new PostisAuthGuard(TEST_SECRET);
-
-  it('authenticates valid Bearer, API key, and signed session cookie credentials', () => {
-    const token = signPostisToken(
-      { tenantId: 'tenant-a', actorId: 'user-1', roles: ['editor'] },
-      TEST_SECRET
-    );
-    const p1 = guard.authorize(
-      { headers: { authorization: `Bearer ${token}` } },
-      'editor',
-      'tenant-a'
-    );
-    expect(p1.tenantId).toBe('tenant-a');
-
-    const p2 = guard.authorize({ headers: { 'x-api-key': token } }, 'viewer');
-    expect(p2.actorId).toBe('user-1');
-
-    const p3 = guard.authorize(
-      { headers: { cookie: `postis_session=${token}` } },
-      'viewer'
-    );
-    expect(p3.tenantId).toBe('tenant-a');
-  });
-
-  it('returns 401 UNAUTHENTICATED with Cache-Control: no-store when only spoofable headers are sent', () => {
-    try {
-      guard.authorize(
-        {
-          headers: {
-            'x-tenant-id': 'tenant-a',
-            'x-actor-id': 'admin-spoof',
-            'x-actor-roles': 'owner',
-            'x-actor-permissions': '*',
-          },
-        },
-        'viewer'
-      );
-      fail('Expected PostisAuthError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(PostisAuthError);
-      const authErr = err as PostisAuthError;
-      expect(authErr.statusCode).toBe(401);
-      expect(authErr.code).toBe('UNAUTHENTICATED');
-      expect(authErr.toJsonResponse().headers['Cache-Control']).toBe(
-        'no-store'
-      );
-    }
-  });
-
-  it('returns 401 UNAUTHENTICATED on tampered token signature or wrong secret', () => {
-    const token = signPostisToken(
-      { tenantId: 'tenant-a', actorId: 'user-1', roles: ['owner'] },
-      'wrong-secret'
-    );
-    expect(() =>
-      guard.authorize(
-        { headers: { authorization: `Bearer ${token}` } },
+const key = randomBytes(32).toString('hex');
+const apiKey = randomBytes(32).toString('base64url');
+const member = {
+  userId: 'a',
+  organizationId: 'org',
+  disabled: false,
+  role: 'USER',
+};
+const lookup = jest.fn(async () => member);
+const organization = jest.fn(
+  async ({ where }: { where: Record<string, unknown> }) =>
+    where.postisApiKeyHash === sha256Hex(apiKey) ? { id: 'org' } : null
+);
+const guard = new PostisAuthGuard(key, {
+  organization: { findFirst: organization },
+  userOrganization: { findFirst: lookup },
+});
+const token = (roles: PostisRole[] = ['editor'], session = false) =>
+  signPostisToken(
+    {
+      tenantId: 'org',
+      actorId: 'a',
+      roles,
+      authMethod: session ? 'session' : 'bearer',
+    },
+    key
+  );
+const bearer = (raw = token()) => ({
+  headers: { authorization: 'Bearer ' + raw },
+});
+describe('Postis credentials', () => {
+  it('uses active database membership for bearer and session tokens', async () => {
+    await expect(
+      guard.authorizeAsync(bearer(), 'editor', 'org')
+    ).resolves.toMatchObject({ actorId: 'a' });
+    await expect(
+      guard.authorizeAsync(
+        { headers: { cookie: 'postis_session=' + token(['viewer'], true) } },
         'viewer'
       )
-    ).toThrow(PostisAuthError);
+    ).resolves.toMatchObject({ authMethod: 'session' });
+    expect(lookup).toHaveBeenCalledTimes(2);
   });
-
-  it('returns 403 TENANT_HEADER_MISMATCH when x-tenant-id contradicts authenticated tenant', () => {
-    const token = signPostisToken(
-      { tenantId: 'tenant-a', actorId: 'user-1', roles: ['owner'] },
-      TEST_SECRET
-    );
-    try {
-      guard.authorize(
-        {
-          headers: {
-            authorization: `Bearer ${token}`,
-            'x-tenant-id': 'tenant-b',
-          },
+  it('rejects absent or revoked membership and wrong organization', async () => {
+    await expect(
+      new PostisAuthGuard(key).authorizeAsync(bearer(), 'viewer')
+    ).rejects.toMatchObject({ statusCode: 403 });
+    for (const override of [
+      { disabled: true },
+      { organizationId: 'other' },
+      { userId: 'other' },
+    ]) {
+      lookup.mockResolvedValueOnce({ ...member, ...override });
+      await expect(
+        guard.authorizeAsync(bearer(), 'viewer')
+      ).rejects.toMatchObject({ code: 'TENANT_MISMATCH' });
+    }
+  });
+  it('does not grant stale roles or silently promote a restricted token', async () => {
+    for (const roles of [['owner'], ['viewer'], []] as PostisRole[][]) {
+      await expect(
+        guard.authorizeAsync(bearer(token(roles)), 'admin')
+      ).rejects.toMatchObject({ code: 'FORBIDDEN_ROLE' });
+    }
+    await expect(
+      guard.authorizeAsync(bearer(token(['viewer'])), 'editor')
+    ).rejects.toMatchObject({ code: 'FORBIDDEN_ROLE' });
+  });
+  it('rejects spoofed identity and prevents caching the error', async () => {
+    const r = guard.authorizeAsync(
+      {
+        headers: {
+          'x-tenant-id': 'org',
+          'x-actor-id': 'a',
+          'x-actor-roles': 'owner',
+          'x-actor-permissions': '*',
         },
-        'viewer'
-      );
-      fail('Expected TENANT_HEADER_MISMATCH');
-    } catch (err) {
-      const authErr = err as PostisAuthError;
-      expect(authErr.statusCode).toBe(403);
-      expect(authErr.code).toBe('TENANT_HEADER_MISMATCH');
+      },
+      'viewer'
+    );
+    await expect(r).rejects.toBeInstanceOf(PostisAuthError);
+    await expect(r).rejects.toMatchObject({
+      statusCode: 401,
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  });
+  it('rejects tampered, malformed, expired and ambiguous credentials', async () => {
+    const valid = token();
+    for (const headers of [
+      { authorization: 'Bearer invalid' },
+      { authorization: 'Bearer ' + valid + '!' },
+      { authorization: ['one', 'two'] },
+      { authorization: 'Bearer ' + valid, 'x-api-key': apiKey },
+      { cookie: 'postis_session=' + valid },
+    ]) {
+      await expect(
+        guard.authorizeAsync({ headers }, 'viewer')
+      ).rejects.toMatchObject({ statusCode: 401 });
+    }
+    jest.useFakeTimers();
+    try {
+      const signed = token();
+      jest.advanceTimersByTime(900000);
+      await expect(
+        guard.authorizeAsync(bearer(signed), 'viewer')
+      ).rejects.toMatchObject({ statusCode: 401 });
+    } finally {
+      jest.useRealTimers();
     }
   });
-
-  it('returns 403 TENANT_MISMATCH when requested tenant differs from authenticated principal', () => {
-    const token = signPostisToken(
-      { tenantId: 'tenant-a', actorId: 'user-1', roles: ['owner'] },
-      TEST_SECRET
-    );
-    try {
-      guard.authorize(
-        { headers: { authorization: `Bearer ${token}` } },
-        'viewer',
-        'tenant-b'
-      );
-      fail('Expected TENANT_MISMATCH');
-    } catch (err) {
-      const authErr = err as PostisAuthError;
-      expect(authErr.statusCode).toBe(403);
-      expect(authErr.code).toBe('TENANT_MISMATCH');
-    }
-  });
-
-  it('returns 403 FORBIDDEN_ROLE on empty roles array or insufficient role tier', () => {
-    const emptyRoleToken = signPostisToken(
-      { tenantId: 'tenant-a', actorId: 'user-empty', roles: [] },
-      TEST_SECRET
-    );
-    try {
-      guard.authorize(
-        { headers: { authorization: `Bearer ${emptyRoleToken}` } },
+  it('rejects a mismatched header and an unrelated body tenant', async () => {
+    await expect(
+      guard.authorizeAsync(
+        { headers: { ...bearer().headers, 'X-Tenant-Id': 'b' } },
         'viewer'
-      );
-      fail('Expected FORBIDDEN_ROLE for empty roles');
-    } catch (err) {
-      expect((err as PostisAuthError).statusCode).toBe(403);
-      expect((err as PostisAuthError).code).toBe('FORBIDDEN_ROLE');
-    }
-
-    const viewerToken = signPostisToken(
-      { tenantId: 'tenant-a', actorId: 'user-v', roles: ['viewer'] },
-      TEST_SECRET
-    );
-    try {
-      guard.authorize(
-        { headers: { authorization: `Bearer ${viewerToken}` } },
-        'editor'
-      );
-      fail('Expected FORBIDDEN_ROLE for viewer write');
-    } catch (err) {
-      expect((err as PostisAuthError).statusCode).toBe(403);
-      expect((err as PostisAuthError).code).toBe('FORBIDDEN_ROLE');
-    }
+      )
+    ).rejects.toMatchObject({ code: 'TENANT_HEADER_MISMATCH' });
+    await expect(
+      guard.authorizeAsync(bearer(), 'editor', 'b')
+    ).rejects.toMatchObject({ code: 'TENANT_MISMATCH' });
+  });
+  it('only looks up the digest of the scoped API key', async () => {
+    const request = { headers: { 'x-api-key': apiKey } };
+    await expect(
+      guard.authorizeAsync(request, 'editor')
+    ).resolves.toMatchObject({ authMethod: 'api_key' });
+    expect(organization).toHaveBeenCalledWith({
+      where: { postisApiKeyHash: sha256Hex(apiKey), deletedAt: null },
+    });
+    await expect(guard.authorizeAsync(request, 'admin')).rejects.toMatchObject({
+      statusCode: 403,
+    });
+    await expect(
+      guard.authorizeAsync(
+        { headers: { 'x-api-key': sha256Hex(apiKey) } },
+        'viewer'
+      )
+    ).rejects.toMatchObject({ statusCode: 401 });
+    await expect(
+      guard.authorizeAsync(
+        { headers: { ...request.headers, 'x-tenant-id': 'other' } },
+        'viewer'
+      )
+    ).rejects.toMatchObject({ statusCode: 403 });
   });
 });

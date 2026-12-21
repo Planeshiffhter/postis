@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import type { ProdPanelState } from './SocialSchedulerPanel';
+import type { ProdPanelState } from './panel-state';
 
 export interface Batch7FeatureTabConfig {
   id: 'R12-F31' | 'R12-F32' | 'R12-F33' | 'R12-F34' | 'R12-F35';

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import type { ProdPanelState } from './SocialSchedulerPanel';
+import type { ProdPanelState } from './panel-state';
 
 export interface Batch3FeatureTabConfig {
   id: 'R12-F11' | 'R12-F12' | 'R12-F13' | 'R12-F14' | 'R12-F15';
@@ -35,7 +35,6 @@ const BATCH3_TABS: Batch3FeatureTabConfig[] = [
       idempotencyKey: `ui-f12-${Date.now()}`,
       toolName: 'posts.list',
       capabilityScope: 'posts:read',
-      capabilityToken: '0000000000000000',
       riskLevel: 'READ_ONLY',
       toolSchema: {
         required: ['channel'],
@@ -120,6 +119,7 @@ export function PostisBatch3Workspace({
   initialRecords = [],
   initialError,
 }: PostisBatch3WorkspaceProps) {
+  const [credential, setCredential] = useState('');
   const [activeTab, setActiveTab] =
     useState<Batch3FeatureTabConfig['id']>(initialTab);
   const [panelState, setPanelState] = useState<ProdPanelState>(initialState);
@@ -191,7 +191,12 @@ export function PostisBatch3Workspace({
         credentials: 'include',
         method: 'POST',
         headers,
-        body: JSON.stringify(tabConfig.sampleCreatePayload()),
+        body: JSON.stringify({
+          ...tabConfig.sampleCreatePayload(),
+          ...(activeTab === 'R12-F12'
+            ? { capabilityToken: credential.trim() }
+            : {}),
+        }),
       });
       if (!res.ok) {
         throw new Error(`Create failed: HTTP ${res.status}`);
@@ -240,8 +245,20 @@ export function PostisBatch3Workspace({
             Active: {tabConfig.id} — {tabConfig.title}
           </p>
         </div>
+        {activeTab === 'R12-F12' && (
+          <label>
+            MCP capability token
+            <input
+              type="password"
+              autoComplete="off"
+              value={credential}
+              onChange={(e) => setCredential(e.target.value)}
+            />
+          </label>
+        )}
         <button
           type="button"
+          disabled={activeTab === 'R12-F12' && !credential.trim()}
           onClick={() => void handleCreate()}
           className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white"
         >
@@ -254,7 +271,10 @@ export function PostisBatch3Workspace({
           <button
             key={tab.id}
             type="button"
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => {
+              setCredential('');
+              setActiveTab(tab.id);
+            }}
             className={`rounded px-2.5 py-1 text-xs border ${
               tab.id === activeTab
                 ? 'bg-gray-900 text-white'

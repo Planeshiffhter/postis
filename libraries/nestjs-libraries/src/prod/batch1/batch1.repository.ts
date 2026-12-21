@@ -1,12 +1,9 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  createHmac,
-  randomBytes,
-  randomUUID,
-  timingSafeEqual,
-} from 'crypto';
+import { Prisma, PrismaClient, PostisRevision } from '@prisma/client';
+export {
+  encryptSensitiveText,
+  decryptSensitiveText,
+} from '../../security/postis-cipher';
+import { createHmac, randomUUID, timingSafeEqual } from 'crypto';
 import { getValidatedAuditSecret } from '@gitroom/nestjs-libraries/security/postis-env';
 
 export interface CloudEventEnvelope<TData> {
@@ -184,17 +181,20 @@ export function formatSseEvent(eventName: string, data: unknown): string {
 }
 
 export function canonicalJson(value: unknown): string {
+  return serialize(JSON.parse(JSON.stringify(value)));
+}
+function serialize(value: unknown): string {
   if (value === null || typeof value !== 'object') {
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+    return `[${value.map((item) => serialize(item)).join(',')}]`;
   }
   const keys = Object.keys(value as Record<string, unknown>).sort();
   return `{${keys
     .map(
       (k) =>
-        `${JSON.stringify(k)}:${canonicalJson(
+        `${JSON.stringify(k)}:${serialize(
           (value as Record<string, unknown>)[k]
         )}`
     )
@@ -210,9 +210,15 @@ export function computeAuditHmac(
   payload: unknown,
   previousChecksum = 'GENESIS'
 ): string {
-  const material = `${featureId}|${tenantId}|${entityId}|${version}|${status}|${previousChecksum}|${canonicalJson(
-    payload
-  )}`;
+  const material = canonicalJson([
+    featureId,
+    tenantId,
+    entityId,
+    version,
+    status,
+    previousChecksum,
+    payload,
+  ]);
   return createHmac('sha256', getValidatedAuditSecret())
     .update(material, 'utf8')
     .digest('hex');
@@ -243,44 +249,6 @@ export function verifyAuditHmac(
     return false;
   }
   return timingSafeEqual(a, b);
-}
-
-export function encryptSensitiveText(plaintext: string): string {
-  const key = createHash('sha256')
-    .update(getValidatedAuditSecret(), 'utf8')
-    .digest();
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([
-    cipher.update(plaintext, 'utf8'),
-    cipher.final(),
-  ]);
-  const authTag = cipher.getAuthTag();
-  return `${iv.toString('base64url')}.${authTag.toString(
-    'base64url'
-  )}.${encrypted.toString('base64url')}`;
-}
-
-export function decryptSensitiveText(ciphertext: string): string {
-  const parts = ciphertext.split('.');
-  if (parts.length !== 3) {
-    throw new ProdDomainError(
-      400,
-      'INVALID_CIPHERTEXT',
-      'Malformed ciphertext'
-    );
-  }
-  const key = createHash('sha256')
-    .update(getValidatedAuditSecret(), 'utf8')
-    .digest();
-  const iv = Buffer.from(parts[0], 'base64url');
-  const authTag = Buffer.from(parts[1], 'base64url');
-  const encrypted = Buffer.from(parts[2], 'base64url');
-  const decipher = createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(authTag);
-  return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString(
-    'utf8'
-  );
 }
 
 /**
@@ -350,80 +318,11 @@ export function assertAcyclicDag(
   return ordered;
 }
 
-/**
- * Per-tenant sliding-window circuit breaker (5 failures within 30s).
- */
-export class TenantCircuitBreaker {
-  private readonly failureTimestamps = new Map<string, number[]>();
-
-  constructor(
-    private readonly maxFailures = 5,
-    private readonly windowMs = 30_000
-  ) {}
-
-  public recordFailure(tenantId: string): boolean {
-    const now = Date.now();
-    const recent = (this.failureTimestamps.get(tenantId) ?? []).filter(
-      (ts) => now - ts <= this.windowMs
-    );
-    recent.push(now);
-    this.failureTimestamps.set(tenantId, recent);
-    return recent.length >= this.maxFailures;
-  }
-
-  public isOpen(tenantId: string): boolean {
-    const now = Date.now();
-    const recent = (this.failureTimestamps.get(tenantId) ?? []).filter(
-      (ts) => now - ts <= this.windowMs
-    );
-    this.failureTimestamps.set(tenantId, recent);
-    return recent.length >= this.maxFailures;
-  }
-
-  public reset(tenantId: string): void {
-    this.failureTimestamps.delete(tenantId);
-  }
-}
-
-/**
- * Per-tenant adaptive token-bucket rate limiter (throws 429 on exhaustion).
- */
-export class TenantRateLimiter {
-  private readonly buckets = new Map<
-    string,
-    { tokens: number; lastRefillMs: number }
-  >();
-
-  constructor(
-    private readonly capacity = 60,
-    private readonly refillPerSec = 1
-  ) {}
-
-  public consumeOrThrow(tenantId: string, tokens = 1): void {
-    const now = Date.now();
-    const current = this.buckets.get(tenantId) ?? {
-      tokens: this.capacity,
-      lastRefillMs: now,
-    };
-    const elapsedSec = (now - current.lastRefillMs) / 1000;
-    const refilled = Math.min(
-      this.capacity,
-      current.tokens + elapsedSec * this.refillPerSec
-    );
-    if (refilled < tokens) {
-      throw new ProdDomainError(
-        429,
-        'RATE_LIMIT_EXCEEDED',
-        'Tenant rate limit exceeded; retry after backoff',
-        { retryable: true }
-      );
-    }
-    this.buckets.set(tenantId, {
-      tokens: refilled - tokens,
-      lastRefillMs: now,
-    });
-  }
-}
+export {
+  TenantCircuitBreaker,
+  TenantRateLimiter,
+  TenantResilience,
+} from './tenant-resilience';
 
 function rowToRecord<TPayload>(
   row: PrismaEntityRow
@@ -455,10 +354,70 @@ function rowToRecord<TPayload>(
   };
 }
 
-/**
- * Live Prisma-only repository — ZERO volatile in-memory entity Maps.
- * Every read/write/lock/delete/quota operation executes directly against Prisma delegates.
- */
+type RevisionFields = Pick<
+  PostisRevision,
+  | 'tenant_id'
+  | 'feature_id'
+  | 'entity_id'
+  | 'version'
+  | 'status'
+  | 'previous_checksum'
+  | 'audit_checksum'
+>;
+function signLink(r: RevisionFields) {
+  return createHmac('sha256', getValidatedAuditSecret())
+    .update(
+      canonicalJson([
+        'postis:revision',
+        r.tenant_id,
+        r.feature_id,
+        r.entity_id,
+        r.version,
+        r.status,
+        r.previous_checksum,
+        r.audit_checksum,
+      ])
+    )
+    .digest('hex');
+}
+
+export function verifyAuditHmacChain(
+  featureId: string,
+  row: PrismaEntityRow,
+  revisions: PostisRevision[]
+): boolean {
+  if (row.version < 1 || revisions.length !== row.version) return false;
+  let previous = 'GENESIS';
+  for (const [index, link] of revisions.entries()) {
+    if (
+      link.feature_id !== featureId ||
+      link.tenant_id !== row.tenant_id ||
+      link.entity_id !== row.id ||
+      link.version !== index + 1 ||
+      link.previous_checksum !== previous ||
+      !/^[0-9a-f]{64}$/.test(link.proof) ||
+      !timingSafeEqual(Buffer.from(signLink(link)), Buffer.from(link.proof))
+    )
+      return false;
+    previous = link.audit_checksum;
+  }
+  const last = revisions[row.version - 1];
+  return (
+    previous === row.audit_checksum &&
+    last.status === row.status &&
+    verifyAuditHmac(
+      row.audit_checksum,
+      featureId,
+      row.tenant_id,
+      row.id,
+      row.version,
+      row.status,
+      row.payload_json,
+      last.previous_checksum
+    )
+  );
+}
+
 export class PostisPrismaEntityRepository<TPayload> {
   constructor(
     private readonly featureId: string,
@@ -467,13 +426,84 @@ export class PostisPrismaEntityRepository<TPayload> {
     private readonly getQuotaDelegate: () => PrismaQuotaLedgerDelegate
   ) {}
 
-  public async getQuotaConsumed(tenantId: string): Promise<number> {
-    const entries = await this.getQuotaDelegate().findMany({
-      where: { tenant_id: tenantId, feature_id: this.featureId },
-    });
-    return entries.reduce((sum, e) => sum + Number(e.units ?? 0), 0);
+  // Resolve both models on the transaction client. A captured root delegate
+  // would commit independently even inside an interactive transaction.
+  private context() {
+    const model = Prisma.getExtensionContext(
+      this.getModelDelegate()
+    ) as unknown as { $name: string; $parent: PrismaClient };
+    const ledger = Prisma.getExtensionContext(
+      this.getQuotaDelegate()
+    ) as unknown as { $name: string; $parent: PrismaClient };
+    if (
+      !model?.$parent?.$transaction ||
+      !model.$name?.startsWith('Postis') ||
+      ledger?.$name !== 'PostisTenantQuotaLedger' ||
+      model.$parent !== ledger.$parent
+    )
+      throw new Error(
+        'A single Prisma client is required for Postis persistence'
+      );
+    const key = model.$name[0].toLowerCase() + model.$name.slice(1);
+    return {
+      db: model.$parent,
+      model: (tx: Prisma.TransactionClient) =>
+        (tx as unknown as Record<string, PrismaModelDelegate>)[key],
+    };
   }
 
+  private async consumed(db: Prisma.TransactionClient, tenantId: string) {
+    const totals = await db.postisTenantQuotaLedger.aggregate({
+      where: { tenant_id: tenantId, feature_id: this.featureId },
+      _sum: { units: true },
+    });
+    return totals._sum.units ?? 0;
+  }
+  public getQuotaConsumed(tenantId: string) {
+    return this.consumed(this.context().db, tenantId);
+  }
+
+  private async verify(db: Prisma.TransactionClient, rows: PrismaEntityRow[]) {
+    if (!rows.length) return;
+    const links = await db.postisRevision.findMany({
+      where: {
+        tenant_id: rows[0].tenant_id,
+        feature_id: this.featureId,
+        entity_id: { in: rows.map((r) => r.id) },
+      },
+      orderBy: { version: 'asc' },
+    });
+    const grouped = new Map<string, PostisRevision[]>();
+    for (const link of links) {
+      const history = grouped.get(link.entity_id) ?? [];
+      history.push(link);
+      grouped.set(link.entity_id, history);
+    }
+    for (const row of rows) {
+      if (!verifyAuditHmacChain(this.featureId, row, grouped.get(row.id) ?? []))
+        throw new ProdDomainError(
+          409,
+          'AUDIT_HMAC_MISMATCH',
+          'Entity history failed verification'
+        );
+    }
+  }
+  private async append(
+    tx: Prisma.TransactionClient,
+    row: PrismaEntityRow,
+    previous: string
+  ) {
+    const r = {
+      tenant_id: row.tenant_id,
+      feature_id: this.featureId,
+      entity_id: row.id,
+      version: row.version,
+      status: row.status,
+      previous_checksum: previous,
+      audit_checksum: row.audit_checksum,
+    };
+    await tx.postisRevision.create({ data: { ...r, proof: signLink(r) } });
+  }
   public async createIdempotent(params: {
     tenantId: string;
     idempotencyKey: string;
@@ -483,105 +513,150 @@ export class PostisPrismaEntityRepository<TPayload> {
     latencyMs: number;
     quotaCost?: number;
     quotaLimit?: number;
-    previousChecksum?: string;
   }): Promise<{ record: ProdEntityRecord<TPayload>; deduplicated: boolean }> {
-    const model = this.getModelDelegate();
-    const existing = await model.findFirst({
-      where: {
-        tenant_id: params.tenantId,
-        idempotency_key: params.idempotencyKey,
-        deleted_at: null,
-      },
-    });
-    if (existing) {
-      return { record: rowToRecord<TPayload>(existing), deduplicated: true };
-    }
-
-    const cost = Math.max(0, params.quotaCost ?? 1);
-    const limit = params.quotaLimit ?? 10_000;
-    const consumed = await this.getQuotaConsumed(params.tenantId);
-    if (consumed + cost > limit) {
+    const { db, model } = this.context();
+    const { tenantId, idempotencyKey, status } = params;
+    const cost = params.quotaCost ?? 1,
+      limit = params.quotaLimit ?? 10000;
+    if (
+      !tenantId?.trim() ||
+      !idempotencyKey?.trim() ||
+      idempotencyKey.length > 256 ||
+      ![cost, limit].every(
+        (v) => Number.isSafeInteger(v) && v >= 0 && v <= 2147483647
+      )
+    )
       throw new ProdDomainError(
-        429,
-        'TENANT_QUOTA_EXCEEDED',
-        `Tenant quota exceeded (${consumed}/${limit})`
+        400,
+        'INVALID_REQUEST',
+        'Invalid tenant, key or quota'
+      );
+    const where = { tenant_id: tenantId, idempotency_key: idempotencyKey };
+    const replay = async (
+      tx: Prisma.TransactionClient,
+      existing: PrismaEntityRow
+    ) => {
+      if (existing.deleted_at)
+        throw new ProdDomainError(
+          409,
+          'KEY_RETIRED',
+          'The idempotency key is retired'
+        );
+      await this.verify(tx, [existing]);
+      return { record: rowToRecord<TPayload>(existing), deduplicated: true };
+    };
+    try {
+      return await db.$transaction(
+        async (tx) => {
+          const lock = JSON.stringify([tenantId, this.featureId]);
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))`;
+          const table = model(tx);
+          const existing = await table.findFirst({ where });
+          if (existing) return replay(tx, existing);
+          const consumed = await this.consumed(tx, tenantId);
+          if (consumed + cost > limit)
+            throw new ProdDomainError(
+              429,
+              'TENANT_QUOTA_EXCEEDED',
+              `Tenant quota exceeded (${consumed}/${limit})`
+            );
+          const id = randomUUID();
+          const row = await table.create({
+            data: {
+              ...where,
+              id,
+              version: 1,
+              status,
+              payload_json: params.payload,
+              audit_checksum: computeAuditHmac(
+                this.featureId,
+                tenantId,
+                id,
+                1,
+                status,
+                params.payload
+              ),
+              degraded_fallback: params.degradedFallback,
+              latency_ms: params.latencyMs,
+            },
+          });
+          if (cost > 0)
+            await tx.postisTenantQuotaLedger.create({
+              data: {
+                id: randomUUID(),
+                tenant_id: tenantId,
+                feature_id: this.featureId,
+                entity_id: id,
+                units: cost,
+              },
+            });
+          await this.append(tx, row, 'GENESIS');
+          const record = rowToRecord<TPayload>(row);
+          record.cloudEvent = buildCloudEvent({
+            type: this.eventType,
+            source: '/postis/' + this.featureId,
+            subject: id,
+            tenantId,
+            data: {
+              entityId: id,
+              status,
+              version: 1,
+              auditChecksum: record.auditChecksum,
+            },
+          });
+          return { record, deduplicated: false };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
+      );
+    } catch (error) {
+      if (
+        !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+        error.code !== 'P2002'
+      )
+        throw error;
+      // PostgreSQL aborts the failed transaction. Only replay a committed match.
+      return db.$transaction(
+        async (tx) => {
+          const existing = await model(tx).findFirst({ where });
+          if (!existing) throw error;
+          return replay(tx, existing);
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
       );
     }
-
-    const id = randomUUID();
-    const auditChecksum = computeAuditHmac(
-      this.featureId,
-      params.tenantId,
-      id,
-      1,
-      params.status,
-      params.payload,
-      params.previousChecksum ?? 'GENESIS'
-    );
-
-    const createdRow = await model.create({
-      data: {
-        id,
-        tenant_id: params.tenantId,
-        idempotency_key: params.idempotencyKey,
-        version: 1,
-        status: params.status,
-        payload_json: params.payload as Record<string, unknown>,
-        audit_checksum: auditChecksum,
-        degraded_fallback: params.degradedFallback,
-        latency_ms: params.latencyMs,
-      },
-    });
-
-    if (cost > 0) {
-      await this.getQuotaDelegate().create({
-        data: {
-          id: randomUUID(),
-          tenant_id: params.tenantId,
-          feature_id: this.featureId,
-          entity_id: id,
-          units: cost,
-        },
-      });
-    }
-
-    const record = rowToRecord<TPayload>(createdRow);
-    record.cloudEvent = buildCloudEvent({
-      type: this.eventType,
-      source: `/postis/${this.featureId.toLowerCase()}`,
-      subject: record.id,
-      tenantId: record.tenantId,
-      data: {
-        entityId: record.id,
-        status: record.status,
-        version: record.version,
-        auditChecksum: record.auditChecksum,
-      },
-    });
-
-    return { record, deduplicated: false };
   }
 
-  public async getById(
+  public getById(
     tenantId: string,
     id: string
   ): Promise<ProdEntityRecord<TPayload> | undefined> {
-    const row = await this.getModelDelegate().findFirst({
-      where: { id, tenant_id: tenantId, deleted_at: null },
-    });
-    return row ? rowToRecord<TPayload>(row) : undefined;
+    const { db, model } = this.context();
+    return db.$transaction(
+      async (tx) => {
+        const row = await model(tx).findFirst({
+          where: { tenant_id: tenantId, id, deleted_at: null },
+        });
+        if (!row) return undefined;
+        await this.verify(tx, [row]);
+        return rowToRecord<TPayload>(row);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+    );
   }
-
-  public async listByTenant(
-    tenantId: string
-  ): Promise<ProdEntityRecord<TPayload>[]> {
-    const rows = await this.getModelDelegate().findMany({
-      where: { tenant_id: tenantId, deleted_at: null },
-      orderBy: { created_at: 'desc' },
-    });
-    return rows.map((r) => rowToRecord<TPayload>(r));
+  public listByTenant(tenantId: string): Promise<ProdEntityRecord<TPayload>[]> {
+    const { db, model } = this.context();
+    return db.$transaction(
+      async (tx) => {
+        const rows = await model(tx).findMany({
+          where: { tenant_id: tenantId, deleted_at: null },
+          orderBy: { created_at: 'desc' },
+        });
+        await this.verify(tx, rows);
+        return rows.map((r) => rowToRecord<TPayload>(r));
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+    );
   }
-
   public async updateOptimistic(params: {
     tenantId: string;
     id: string;
@@ -590,98 +665,90 @@ export class PostisPrismaEntityRepository<TPayload> {
     payload: TPayload;
     degradedFallback: boolean;
     latencyMs: number;
-  }): Promise<ProdEntityRecord<TPayload>> {
-    const model = this.getModelDelegate();
-    const currentRow = await model.findFirst({
-      where: { id: params.id, tenant_id: params.tenantId, deleted_at: null },
-    });
-    if (!currentRow) {
-      throw new ProdDomainError(
-        404,
-        'ENTITY_NOT_FOUND',
-        `Entity "${params.id}" not found for tenant`
-      );
-    }
-    const current = rowToRecord<TPayload>(currentRow);
-    if (current.version !== params.expectedVersion) {
-      throw new ProdDomainError(
-        409,
-        'VERSION_CONFLICT',
-        `Optimistic lock conflict: expected version ${params.expectedVersion}, actual version ${current.version}`
-      );
-    }
-
-    const nextVersion = current.version + 1;
-    const auditChecksum = computeAuditHmac(
-      this.featureId,
-      params.tenantId,
-      current.id,
-      nextVersion,
-      params.status,
-      params.payload,
-      current.auditChecksum
-    );
-
-    const res = await model.updateMany({
-      where: {
-        id: current.id,
-        tenant_id: params.tenantId,
-        version: params.expectedVersion,
-        deleted_at: null,
-      },
-      data: {
-        version: nextVersion,
-        status: params.status,
-        payload_json: params.payload as Record<string, unknown>,
-        audit_checksum: auditChecksum,
-        degraded_fallback: params.degradedFallback,
-        latency_ms: params.latencyMs,
-      },
-    });
-    if (res.count === 0) {
-      throw new ProdDomainError(
-        409,
-        'VERSION_CONFLICT',
-        'Database optimistic lock conflict'
-      );
-    }
-
-    const refreshed = await model.findFirst({
-      where: { id: current.id, tenant_id: params.tenantId, deleted_at: null },
-    });
-    if (!refreshed) {
-      throw new ProdDomainError(
-        404,
-        'ENTITY_NOT_FOUND',
-        'Entity vanished after update'
-      );
-    }
-    return rowToRecord<TPayload>(refreshed);
+  }) {
+    return (await this.transition(params.tenantId, params.id, params)).record;
   }
-
-  /**
-   * Soft-deletes the entity in Prisma and intentionally does NOT delete or decrement
-   * rows in postis_tenant_quota_ledger (immutable quota accounting).
-   */
-  public async deleteEntity(
+  private async transition(
     tenantId: string,
-    id: string
-  ): Promise<{ deleted: boolean; quotaConsumed: number }> {
-    const model = this.getModelDelegate();
-    const res = await model.updateMany({
-      where: { id, tenant_id: tenantId, deleted_at: null },
-      data: { status: 'DELETED', deleted_at: new Date() },
-    });
-    if (res.count === 0) {
-      throw new ProdDomainError(
-        404,
-        'ENTITY_NOT_FOUND',
-        `Entity "${id}" not found for tenant`
-      );
+    id: string,
+    change?: {
+      expectedVersion: number;
+      status: string;
+      payload: TPayload;
+      degradedFallback: boolean;
+      latencyMs: number;
     }
-    return {
-      deleted: true,
-      quotaConsumed: await this.getQuotaConsumed(tenantId),
-    };
+  ) {
+    const { db, model } = this.context();
+    return db.$transaction(async (tx) => {
+      const lock = JSON.stringify([tenantId, this.featureId]);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lock},0))`;
+      const table = model(tx);
+      const where: Record<string, unknown> = {
+        tenant_id: tenantId,
+        id,
+        deleted_at: null,
+      };
+      const row = await table.findFirst({ where });
+      if (!row)
+        throw new ProdDomainError(404, 'ENTITY_NOT_FOUND', 'Entity not found');
+      await this.verify(tx, [row]);
+      if (change && row.version !== change.expectedVersion)
+        throw new ProdDomainError(
+          409,
+          'VERSION_CONFLICT',
+          'Stale entity version'
+        );
+      const version = row.version + 1;
+      const status = change ? change.status : 'DELETED';
+      const payload = change ? change.payload : row.payload_json;
+      const result = await table.updateMany({
+        where: { ...where, version: row.version },
+        data: {
+          version,
+          status,
+          payload_json: payload,
+          audit_checksum: computeAuditHmac(
+            this.featureId,
+            tenantId,
+            id,
+            version,
+            status,
+            payload,
+            row.audit_checksum
+          ),
+          ...(change
+            ? {
+                degraded_fallback: change.degradedFallback,
+                latency_ms: change.latencyMs,
+              }
+            : { deleted_at: new Date() }),
+        },
+      });
+      if (result.count !== 1)
+        throw new ProdDomainError(
+          409,
+          'VERSION_CONFLICT',
+          'Concurrent modification'
+        );
+      const saved = await table.findFirst({
+        where: { tenant_id: tenantId, id, version },
+      });
+      if (!saved)
+        throw new ProdDomainError(
+          409,
+          'VERSION_CONFLICT',
+          'Missing committed version'
+        );
+      await this.append(tx, saved, row.audit_checksum);
+      return {
+        record: rowToRecord<TPayload>(saved),
+        quotaConsumed: change ? 0 : await this.consumed(tx, tenantId),
+      };
+    });
+  }
+  public async deleteEntity(tenantId: string, id: string) {
+    const { quotaConsumed } = await this.transition(tenantId, id);
+    return { deleted: true, quotaConsumed };
   }
 }

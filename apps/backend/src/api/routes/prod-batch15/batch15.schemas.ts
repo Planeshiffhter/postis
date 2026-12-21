@@ -51,7 +51,12 @@ export const createLaunchWarRoomSchema = z.object({
 
 export const updateLaunchWarRoomSchema = z.object({
   expectedVersion: z.number().int().positive(),
-  status: z.enum(['COUNTDOWN_ARMED', 'NTP_RESYNC_QUEUED', 'LAUNCHED', 'ABORTED']),
+  status: z.enum([
+    'COUNTDOWN_ARMED',
+    'NTP_RESYNC_QUEUED',
+    'LAUNCHED',
+    'ABORTED',
+  ]),
 });
 
 export const createSovereignPodSchema = z.object({
