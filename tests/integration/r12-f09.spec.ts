@@ -1,4 +1,9 @@
 import 'reflect-metadata';
+import {
+  AuthzedGrpc,
+  scopedReference,
+} from '@gitroom/nestjs-libraries/prod/batch2/authzed-grpc';
+import { permissionServer } from './authzed-fixture';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import {
@@ -14,9 +19,11 @@ import { NestFactory } from '@nestjs/core';
 import { ActivityGuard } from '@gitroom/backend/api/routes/prod-batch1/postis-activity.controller';
 import { TenantResilience } from '@gitroom/nestjs-libraries/prod/batch1/batch1.repository';
 import { Redis } from 'ioredis';
+let provider: AuthzedGrpc;
 @Module({
   controllers: [R12F09RebacTenantIsolationController],
   providers: [
+    { provide: AuthzedGrpc, useFactory: () => provider },
     PrismaService,
     PostisRuntime,
     ActivityGuard,
@@ -51,6 +58,10 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
     other = randomUUID(),
     actorId = randomUUID(),
     key = randomUUID();
+  const credential = randomUUID();
+  const endpoint = await permissionServer(credential);
+  provider = endpoint.client;
+  process.env.POSTIS_AUTHZED_TOKEN = credential;
   const app = await NestFactory.create(TestModule, {
     logger: false,
     abortOnError: false,
@@ -128,25 +139,12 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
     await capacity.setDegraded(tenantId, true);
     expect((await send()).status).toBe(503);
     await capacity.setDegraded(tenantId, false);
-    const transport = global.fetch;
-    process.env.POSTIS_AUTHZED_URL = 'https://authz.example.invalid';
-    process.env.POSTIS_AUTHZED_TOKEN = randomUUID();
-    let grant = true;
-    jest.spyOn(global, 'fetch').mockImplementation(async (url, init) => {
-      if (String(url) !== 'https://authz.example.invalid/v1/permissions/check')
-        return transport(url, init);
-      const check = JSON.parse(String(init.body));
-      expect(check.resource.objectType).toBe('document');
-      expect(check.resource.objectId).not.toBe('42');
-      expect(check.subject.object.objectId).not.toBe(actorId);
-      expect(check.consistency.fullyConsistent).toBe(true);
-      return Response.json({
-        checkedAt: { token: 'revision-1' },
-        permissionship: grant
-          ? 'PERMISSIONSHIP_HAS_PERMISSION'
-          : 'PERMISSIONSHIP_NO_PERMISSION',
-      });
-    });
+    endpoint.state.unavailable = true;
+    expect((await send()).status).toBe(503);
+    endpoint.state.unavailable = false;
+    endpoint.state.permission = 3;
+    expect((await send()).status).toBe(503);
+    endpoint.state.permission = 2;
     const results = await Promise.all([send(), send()]);
     expect(results.map((r) => r.status)).toEqual([201, 201]);
     const pair = await Promise.all(
@@ -159,10 +157,28 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
       await db.postisTenantQuotaLedger.count({ where: { tenant_id: tenantId } })
     ).toBe(1);
     expect(row.payload.allowed).toBe(true);
-    expect(row.payload.zedToken).toBe('revision-1');
-    grant = false;
+    expect(row.payload.zedToken).toMatch(/^revision-[23]$/);
+    expect(endpoint.state.requests[endpoint.state.requests.length - 1]).toEqual(
+      {
+        consistency: { fullyConsistent: true },
+        resource: {
+          objectType: 'document',
+          objectId: scopedReference(tenantId, '42'),
+        },
+        permission: 'read',
+        subject: {
+          object: {
+            objectType: 'user',
+            objectId: scopedReference(tenantId, actorId),
+          },
+        },
+      }
+    );
+    endpoint.state.permission = 1;
     expect((await send()).status).toBe(409);
-    grant = true;
+    const denied = await send('', 'POST', input, admin, randomUUID());
+    expect((await denied.json()).data.record.payload.allowed).toBe(false);
+    endpoint.state.permission = 2;
     const url = '/' + row.id;
     expect((await send(url, 'GET', null, token(other, 'admin'))).status).toBe(
       404
@@ -189,7 +205,8 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
     expect((await send()).status).toBe(409);
     expect((await send(url, 'GET')).status).toBe(404);
   } finally {
-    jest.restoreAllMocks();
+    endpoint.close();
+    delete process.env.POSTIS_AUTHZED_TOKEN;
     cache.disconnect();
     try {
       const where = { tenant_id: tenantId };

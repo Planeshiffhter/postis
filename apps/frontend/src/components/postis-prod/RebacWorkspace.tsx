@@ -124,6 +124,11 @@ function Workspace({ actorId, admin }: { actorId: string; admin: boolean }) {
   return (
     <section aria-label="Object permissions" className="p-6 space-y-4">
       <h1 className="text-xl font-semibold">Object permissions</h1>
+      <p>
+        Each check reads current permissions. Revoking a saved decision
+        invalidates its replay key. Change the relationship in Authzed to
+        withdraw access.
+      </p>
       {busy && <p role="status">Loading workspace…</p>}
       {error && <p role="alert">{error}</p>}
       <button type="button" disabled={busy} onClick={() => void run()}>
@@ -141,7 +146,11 @@ function Workspace({ actorId, admin }: { actorId: string; admin: boolean }) {
             </label>
             <label>
               Resource type
-              <input required name="type" pattern="[a-z][a-z0-9_]{1,62}" />
+              <input
+                required
+                name="type"
+                pattern="[a-z][a-z0-9_]{1,62}[a-z0-9]"
+              />
             </label>
             <label>
               Permission

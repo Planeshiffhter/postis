@@ -48,7 +48,13 @@ const { R12F09RebacTenantIsolationController } = loadModule(
 process.env.POSTIS_ENABLED_FEATURES = Array.from(
   new Set([featureId, 'R12-F09'])
 ).join(',');
-delete process.env.POSTIS_AUTHZED_URL;
+const { AuthzedGrpc } = loadModule(
+  '@gitroom/nestjs-libraries/prod/batch2/authzed-grpc'
+);
+const { permissionServer } = loadModule('../integration/authzed-fixture.ts');
+process.env.POSTIS_AUTHZED_TOKEN = secret();
+const endpoint = await permissionServer(process.env.POSTIS_AUTHZED_TOKEN);
+endpoint.state.unavailable = true;
 class BrowserModule {}
 Module({
   controllers: [
@@ -57,6 +63,7 @@ Module({
     PostisAccessController,
   ],
   providers: [
+    { provide: AuthzedGrpc, useValue: endpoint.client },
     R12F09RebacTenantIsolationService,
     PrismaService,
     PostisRuntime,
@@ -193,7 +200,16 @@ async function smoke() {
           sameSite: 'Strict',
         },
       ]);
-      await page.evaluate((id) => window.showWorkspace(id), tenantId);
+      const [list] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.url() === origin + '/api/v2/postis/activity' &&
+            r.request().method() === 'GET'
+        ),
+        page.evaluate((id) => window.showWorkspace(id), tenantId),
+      ]);
+      assert.equal(list.status(), 200);
+      await list.finished();
     };
     await switchTo(tenantId);
     await page.getByText('No changes yet', { exact: false }).waitFor();
@@ -257,6 +273,12 @@ async function smoke() {
       .getByRole('alert')
       .filter({ hasText: 'temporarily unavailable' })
       .waitFor();
+    endpoint.state.unavailable = false;
+    await page.getByRole('button', { name: 'Check permission' }).click();
+    await page.getByText('VERIFIED · v1', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Revoke record' }).click();
+    await page.getByText('REVOKED · v2', { exact: true }).waitFor();
+
     await switchTo(secondTenant);
     await page.getByText('No changes yet', { exact: false }).waitFor();
     await page.evaluate(
@@ -297,4 +319,8 @@ async function smoke() {
     }
   }
 }
-await smoke();
+try {
+  await smoke();
+} finally {
+  endpoint.close();
+}
