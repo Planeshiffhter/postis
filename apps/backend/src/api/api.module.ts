@@ -1,3 +1,5 @@
+import { R12F01SocialSchedulerService } from '@gitroom/nestjs-libraries/prod/batch1/r12_f01_social_scheduler.service';
+import { R12F01SocialSchedulerController } from '@gitroom/backend/api/routes/prod-batch1/r12-f01.controller';
 import { PostisAuthGuard } from '@gitroom/nestjs-libraries/security/postis-auth-guard';
 import { PrismaService } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import {
@@ -114,6 +116,9 @@ const authenticatedController = [
         MediaWidgetController,
         ClippingWidgetController,
         ...(postisEnabled ? [PostisActivityController] : []),
+        ...(enabledFeatures().includes('R12-F01')
+          ? [R12F01SocialSchedulerController]
+          : []),
         ...authenticatedController,
       ],
   providers: [
@@ -121,6 +126,9 @@ const authenticatedController = [
       ? [
           PostisRuntime,
           ActivityGuard,
+          ...(enabledFeatures().includes('R12-F01')
+            ? [R12F01SocialSchedulerService]
+            : []),
           {
             provide: PostisAuthGuard,
             useFactory: (db: PrismaService) => new PostisAuthGuard(db),

@@ -75,6 +75,22 @@ export class PostisRuntime implements OnModuleInit, OnModuleDestroy {
     this.client?.disconnect();
   }
 
+  async cooldown(tenant: string, network: string, duration?: number) {
+    if (!this.client)
+      throw new ProdDomainError(
+        503,
+        'RUNTIME_UNAVAILABLE',
+        'Redis unavailable'
+      );
+    const key = 'postis:cooldown:' + encodeURIComponent(tenant) + ':' + network;
+    if (duration !== undefined) {
+      if (!Number.isSafeInteger(duration) || duration < 0)
+        throw new ProdDomainError(400, 'INVALID_DURATION', 'Invalid cooldown');
+      if (duration === 0) await this.client.del(key);
+      else await this.client.set(key, '1', 'PX', duration);
+    }
+    return Math.max(0, await this.client.pttl(key));
+  }
   async admit(tenant: string) {
     if (!this.capacity)
       throw new ProdDomainError(

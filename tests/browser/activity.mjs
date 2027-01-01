@@ -39,10 +39,24 @@ Object.assign(process.env, {
   POSTIS_AUTH_SIGNING_SECRET: secret(),
   POSTIS_AUDIT_HMAC_SECRET: secret(),
 });
+const { R12F01SocialSchedulerService } = loadModule(
+  '@gitroom/nestjs-libraries/prod/batch1/r12_f01_social_scheduler.service'
+);
+const { R12F01SocialSchedulerController } = loadModule(
+  '@gitroom/backend/api/routes/prod-batch1/r12-f01.controller'
+);
+process.env.POSTIS_ENABLED_FEATURES = Array.from(
+  new Set([featureId, 'R12-F01'])
+).join(',');
 class BrowserModule {}
 Module({
-  controllers: [PostisActivityController, PostisAccessController],
+  controllers: [
+    R12F01SocialSchedulerController,
+    PostisActivityController,
+    PostisAccessController,
+  ],
   providers: [
+    R12F01SocialSchedulerService,
     PrismaService,
     PostisRuntime,
     ActivityGuard,
@@ -59,6 +73,7 @@ async function smoke() {
       contents: `
       import {createRoot} from 'react-dom/client';
       import {PostisActivity} from './apps/frontend/src/components/postis-prod/PostisActivity';
+      import {ScheduleWorkspace} from './apps/frontend/src/components/postis-prod/ScheduleWorkspace';
       import {UserContext} from './apps/frontend/src/components/layout/user.context';
 
       const root = createRoot(document.getElementById('root'));
@@ -67,6 +82,7 @@ async function smoke() {
           <PostisActivity/>
         </UserContext.Provider>
       );
+      window.openFeature=(orgId,id)=>root.render(<UserContext.Provider value={{orgId,id,role:'ADMIN'}}><ScheduleWorkspace/></UserContext.Provider>);
       window.showWorkspace('initial');
     `,
       loader: 'tsx',
@@ -227,6 +243,29 @@ async function smoke() {
       0
     );
     console.log('PASS workspace switch and selection reset');
+
+    await page.evaluate(
+      ([org, id]) => window.openFeature(org, id),
+      [tenantId, actorId]
+    );
+    await page.getByText('No records yet.').waitFor();
+    await page.getByLabel('Campaign', { exact: true }).fill('Example');
+    await page.getByLabel('Post content').fill('Announcement');
+    await page.getByLabel('Networks in publishing order').fill('x,linkedin');
+    await page.getByLabel('Publication time').fill('2035-01-20T12:00');
+    await page.getByRole('button', { name: 'Schedule posts' }).click();
+    await page.getByText('SCHEDULED · v1', { exact: true }).waitFor();
+    await switchTo(secondTenant);
+    await page.getByText('No changes yet', { exact: false }).waitFor();
+    await page.evaluate(
+      ([org, id]) => window.openFeature(org, id),
+      [secondTenant, actorId]
+    );
+    await page.getByText('No records yet.').waitFor();
+    assert.equal(await page.getByText('Example', { exact: false }).count(), 0);
+    await switchTo(tenantId);
+    await page.getByRole('button', { name: /DELETED/ }).waitFor();
+    console.log('PASS R12-F01 browser workflow and tenant isolation');
     await db.userOrganization.updateMany({
       where: { userId: actorId },
       data: { disabled: true },
