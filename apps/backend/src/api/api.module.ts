@@ -1,3 +1,5 @@
+import { R12F05SocialInboxTriageService } from '@gitroom/nestjs-libraries/prod/batch1/r12_f05_social_inbox_triage.service';
+import { R12F05SocialInboxTriageController } from '@gitroom/backend/api/routes/prod-batch1/r12-f05.controller';
 import { PostisAuthGuard } from '@gitroom/nestjs-libraries/security/postis-auth-guard';
 import { PrismaService } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import {
@@ -114,6 +116,9 @@ const authenticatedController = [
         MediaWidgetController,
         ClippingWidgetController,
         ...(postisEnabled ? [PostisActivityController] : []),
+        ...(enabledFeatures().includes('R12-F05')
+          ? [R12F05SocialInboxTriageController]
+          : []),
         ...authenticatedController,
       ],
   providers: [
@@ -121,6 +126,9 @@ const authenticatedController = [
       ? [
           PostisRuntime,
           ActivityGuard,
+          ...(enabledFeatures().includes('R12-F05')
+            ? [R12F05SocialInboxTriageService]
+            : []),
           {
             provide: PostisAuthGuard,
             useFactory: (db: PrismaService) => new PostisAuthGuard(db),
