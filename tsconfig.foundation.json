@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "es2021",
+    "jsx": "react-jsx",
+    "isolatedModules": true,
+    "noEmit": true,
+    "incremental": false,
+    "types": ["node", "jest"]
+  },
+  "include": [
+    "apps/backend/src/api/routes/prod-*/**/*.ts",
+    "apps/frontend/src/components/postis-prod/**/*",
+    "libraries/nestjs-libraries/src/prod/**/*.ts",
+    "libraries/nestjs-libraries/src/security/postis-*.ts",
+    "tests/**/*.ts",
+    "tests/**/*.tsx"
+  ]
+}

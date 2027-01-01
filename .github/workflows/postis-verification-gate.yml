@@ -1,0 +1,126 @@
+name: Postis Verification Gate
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postis-verification-gate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: Postis Policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@f4a75cfd619ee5ce8d5b864b0d183aff3c69b55a
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+        with:
+          node-version: '22.23.4'
+
+      - name: Validate PR Evidence and Diff Policy
+        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          printf '%s' "$PR_BODY" > /tmp/pr_body.md
+          git diff "${BASE_SHA}...${HEAD_SHA}" > /tmp/pr.diff
+          node scripts/ci/verify-pr-evidence.mjs --pr-body /tmp/pr_body.md --diff /tmp/pr.diff
+
+  verification:
+    name: Postis Verification Gate
+    needs: [policy]
+    if: always()
+    # Playwright 1.58.2 has a Chromium headless shell for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postis
+          POSTGRES_PASSWORD: integration
+          POSTGRES_DB: postis_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postis -d postis_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+      DATABASE_URL: postgresql://postis:integration@127.0.0.1:5432/postis_test
+      REDIS_URL: redis://127.0.0.1:6379
+    permissions:
+      contents: read
+    steps:
+      - name: Require Policy Job Success
+        if: needs.policy.result != 'success'
+        run: |
+          echo "Postis Policy job failed or was skipped (result=${{ needs.policy.result }})"
+          exit 1
+
+      - name: Harden Runner
+        uses: step-security/harden-runner@f4a75cfd619ee5ce8d5b864b0d183aff3c69b55a
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda
+
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+        with:
+          node-version: '22.23.4'
+          cache: 'pnpm'
+
+      - name: Install frozen dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check shared code, feature specs and the frontend
+        run: |
+          pnpm run verify:postis
+          pnpm exec tsc -p apps/frontend/tsconfig.json --noEmit --incremental false
+          pnpm exec tsc -p apps/sdk/tsconfig.json --noEmit
+
+      - name: Verify PostgreSQL schema and Redis delivery
+        run: pnpm run test:postis:integration
+
+      - name: Exercise the workspace activity UI in Chromium
+        run: |
+          pnpm exec playwright install --only-shell chromium
+          pnpm run test:postis:browser
