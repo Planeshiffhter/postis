@@ -1,3 +1,4 @@
+import { SocialDelivery } from './social-delivery';
 import { PostisRuntime } from '@gitroom/backend/api/routes/prod-batch1/postis-runtime';
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
@@ -42,7 +43,8 @@ export type SocialNetwork = (typeof SUPPORTED_SOCIAL_NETWORKS)[number];
 
 export interface ScheduleChannelPlan {
   network: SocialNetwork;
-  status: 'QUEUED' | 'COOLDOWN_DEFERRED';
+  status: 'QUEUED' | 'COOLDOWN_DEFERRED' | 'PUBLISHED';
+  postId?: string;
   scheduledAtIso: string;
   cooldownReason?: string;
 }
@@ -79,7 +81,23 @@ const NETWORK_SET = new Set<string>(SUPPORTED_SOCIAL_NETWORKS);
 @Injectable()
 export class R12F01SocialSchedulerService {
   private readonly repo: PostisPrismaEntityRepository<SocialSchedulePayload>;
-  constructor(prisma: PrismaService, private readonly runtime: PostisRuntime) {
+  private delivery?: SocialDelivery;
+  private detach?: () => boolean;
+  onApplicationBootstrap() {
+    this.delivery = new SocialDelivery(this.prisma, this.runtime, this.repo);
+    this.detach = this.runtime.registerConsumer(
+      'R12-F01',
+      (tenant, id, version) => this.delivery.enqueue(tenant, id, version)
+    );
+  }
+  async onModuleDestroy() {
+    this.detach?.();
+    await this.delivery?.close();
+  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly runtime: PostisRuntime
+  ) {
     const db = prisma as unknown as Batch1PrismaClientLike;
     this.repo = new PostisPrismaEntityRepository<SocialSchedulePayload>(
       'R12-F01',
@@ -216,6 +234,17 @@ export class R12F01SocialSchedulerService {
   ): Promise<ProdEntityRecord<SocialSchedulePayload>> {
     const started = performance.now();
     const existing = await this.getSchedule(tenantId, id);
+    if (
+      existing.status === 'PUBLISHED' ||
+      (existing.payload.channelPlans.some((p) => p.status === 'PUBLISHED') &&
+        input.content !== undefined &&
+        input.content !== existing.payload.content)
+    )
+      throw new ProdDomainError(
+        409,
+        'DELIVERED_CONTENT',
+        'Published content cannot be changed'
+      );
     if (input.status === 'PUBLISHED')
       throw new ProdDomainError(
         403,
@@ -229,7 +258,9 @@ export class R12F01SocialSchedulerService {
       throw new ProdDomainError(400, 'INVALID_SCHEDULE_TIME', 'Invalid date');
     const channelPlans = await Promise.all(
       existing.payload.channelPlans.map(
-        async ({ network }): Promise<ScheduleChannelPlan> => {
+        async (plan): Promise<ScheduleChannelPlan> => {
+          if (plan.status === 'PUBLISHED') return plan;
+          const { network } = plan;
           const ttl = await this.runtime.cooldown(tenantId, network);
           return {
             network,

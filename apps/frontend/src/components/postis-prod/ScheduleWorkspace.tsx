@@ -199,7 +199,7 @@ function Workspace({ actorId, admin }: { actorId: string; admin: boolean }) {
                 </li>
               ))}
             </ul>
-            {(row.status === 'SCHEDULED' || row.status === 'PAUSED') && (
+            {['SCHEDULED', 'PAUSED', 'FAILED'].includes(row.status) && (
               <button
                 type="button"
                 disabled={busy}
@@ -207,12 +207,17 @@ function Workspace({ actorId, admin }: { actorId: string; admin: boolean }) {
                   void run('PATCH', '/' + row.id, {
                     expectedVersion: row.version,
                     ...{
-                      status: row.status === 'PAUSED' ? 'SCHEDULED' : 'PAUSED',
+                      status:
+                        row.status === 'SCHEDULED' ? 'PAUSED' : 'SCHEDULED',
                     },
                   })
                 }
               >
-                {row.status === 'PAUSED' ? 'Resume' : 'Pause'}
+                {row.status === 'FAILED'
+                  ? 'Retry delivery'
+                  : row.status === 'PAUSED'
+                  ? 'Resume'
+                  : 'Pause'}
               </button>
             )}
             {admin && (

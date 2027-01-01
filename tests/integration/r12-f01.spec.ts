@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import { firstValueFrom, filter, timeout } from 'rxjs';
+import { deliveryKey } from '@gitroom/nestjs-libraries/prod/batch1/social-delivery';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import {
@@ -171,7 +173,66 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
 
     expect((await send()).status).toBe(409);
     expect((await send(url, 'GET')).status).toBe(404);
+    const original = global.fetch;
+    const deliveries: string[] = [];
+    const keys: string[] = [];
+    process.env.POSTIS_PUBLISH_URL = 'https://delivery.example.invalid';
+    process.env.POSTIS_PUBLISH_TOKEN = randomUUID();
+    jest.spyOn(global, 'fetch').mockImplementation(async (target, options) => {
+      if (String(target) !== process.env.POSTIS_PUBLISH_URL)
+        return original(target, options);
+      const request = JSON.parse(String(options.body));
+      deliveries.push(request.network);
+      keys.push((options.headers as Record<string, string>)['Idempotency-Key']);
+      if (deliveries.length === 1) throw new Error('Provider timeout');
+      return Response.json({ postId: 'posted-' + request.network });
+    });
+    await app
+      .get(R12F01SocialSchedulerService)
+      .setNetworkCooldown(tenantId, 'x', 0);
+    const freeze = 'postis:freeze:' + encodeURIComponent(tenantId);
+    await cache.set(freeze, '1', 'PX', 1700);
+    const next = await send(
+      '',
+      'POST',
+      { ...input, scheduledAtIso: new Date().toISOString() },
+      admin,
+      randomUUID()
+    );
+    const published = (await next.json()).data.record;
+    await app.get(PostisRuntime).publishPending();
+    const revision = await firstValueFrom(
+      app
+        .get(PostisRuntime)
+        .watch(tenantId, 'R12-F01', published.id, async () => {
+          await app
+            .get(PostisAuthGuard)
+            .authorizeAsync(
+              { headers: { authorization: admin } },
+              'viewer',
+              tenantId
+            );
+        })
+        .pipe(
+          filter(
+            (event) =>
+              event.type === 'revision' &&
+              (event.data as { status: string }).status === 'PUBLISHED'
+          ),
+          timeout(15000)
+        )
+    );
+    expect(revision.data).toEqual({ status: 'PUBLISHED', version: 3 });
+    expect(await cache.exists(freeze)).toBe(0);
+    expect(deliveries).toEqual(['x', 'x', 'linkedin']);
+    expect(keys).toEqual(
+      ['x', 'x', 'linkedin'].map((net) =>
+        deliveryKey(tenantId, published.id, net as 'x' | 'linkedin')
+      )
+    );
   } finally {
+    delete process.env.POSTIS_PUBLISH_URL;
+    delete process.env.POSTIS_PUBLISH_TOKEN;
     jest.restoreAllMocks();
     cache.disconnect();
     try {
