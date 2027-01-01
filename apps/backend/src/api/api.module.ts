@@ -1,3 +1,5 @@
+import { R12F02ViralHookStudioService } from '@gitroom/nestjs-libraries/prod/batch1/r12_f02_viral_hook_studio.service';
+import { R12F02ViralHookStudioController } from '@gitroom/backend/api/routes/prod-batch1/r12-f02.controller';
 import { PostisAuthGuard } from '@gitroom/nestjs-libraries/security/postis-auth-guard';
 import { PrismaService } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import {
@@ -114,6 +116,9 @@ const authenticatedController = [
         MediaWidgetController,
         ClippingWidgetController,
         ...(postisEnabled ? [PostisActivityController] : []),
+        ...(enabledFeatures().includes('R12-F02')
+          ? [R12F02ViralHookStudioController]
+          : []),
         ...authenticatedController,
       ],
   providers: [
@@ -121,6 +126,9 @@ const authenticatedController = [
       ? [
           PostisRuntime,
           ActivityGuard,
+          ...(enabledFeatures().includes('R12-F02')
+            ? [R12F02ViralHookStudioService]
+            : []),
           {
             provide: PostisAuthGuard,
             useFactory: (db: PrismaService) => new PostisAuthGuard(db),
