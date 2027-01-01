@@ -75,6 +75,34 @@ export class PostisRuntime implements OnModuleInit, OnModuleDestroy {
     this.client?.disconnect();
   }
 
+  async freezeRemaining(tenant: string) {
+    if (!this.client)
+      throw new ProdDomainError(
+        503,
+        'RUNTIME_UNAVAILABLE',
+        'Redis unavailable'
+      );
+    const ttl = await this.client.pttl(
+      'postis:freeze:' + encodeURIComponent(tenant)
+    );
+    return ttl === -1 ? 30000 : Math.max(0, ttl);
+  }
+  async cooldown(tenant: string, network: string, duration?: number) {
+    if (!this.client)
+      throw new ProdDomainError(
+        503,
+        'RUNTIME_UNAVAILABLE',
+        'Redis unavailable'
+      );
+    const key = 'postis:cooldown:' + encodeURIComponent(tenant) + ':' + network;
+    if (duration !== undefined) {
+      if (!Number.isSafeInteger(duration) || duration < 0)
+        throw new ProdDomainError(400, 'INVALID_DURATION', 'Invalid cooldown');
+      if (duration === 0) await this.client.del(key);
+      else await this.client.set(key, '1', 'PX', duration);
+    }
+    return Math.max(0, await this.client.pttl(key));
+  }
   async admit(tenant: string) {
     if (!this.capacity)
       throw new ProdDomainError(
@@ -85,6 +113,19 @@ export class PostisRuntime implements OnModuleInit, OnModuleDestroy {
     await this.capacity.admit(tenant);
   }
 
+  private readonly consumers = new Map<
+    string,
+    (tenant: string, id: string, version: number) => Promise<void>
+  >();
+  registerConsumer(
+    feature: string,
+    consumer: (tenant: string, id: string, version: number) => Promise<void>
+  ) {
+    if (this.consumers.has(feature))
+      throw new Error('Duplicate Postis consumer');
+    this.consumers.set(feature, consumer);
+    return () => this.consumers.delete(feature);
+  }
   async publishPending() {
     if (!this.client || this.publishing) return;
     this.publishing = true;
@@ -96,6 +137,7 @@ export class PostisRuntime implements OnModuleInit, OnModuleDestroy {
       });
       for (const row of rows) {
         const { tenant_id, feature_id, entity_id, version } = row;
+        await this.consumers.get(feature_id)?.(tenant_id, entity_id, version);
         // Redis is a wake-up signal only. Read the authorized state from PostgreSQL.
         await this.client.publish(topic(tenant_id, entity_id), feature_id);
         await this.db.postisRevision.updateMany({
