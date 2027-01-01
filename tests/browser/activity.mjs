@@ -39,10 +39,32 @@ Object.assign(process.env, {
   POSTIS_AUTH_SIGNING_SECRET: secret(),
   POSTIS_AUDIT_HMAC_SECRET: secret(),
 });
+const { R12F09RebacTenantIsolationService } = loadModule(
+  '@gitroom/nestjs-libraries/prod/batch2/r12_f09_rebac_tenant_isolation.service'
+);
+const { R12F09RebacTenantIsolationController } = loadModule(
+  '@gitroom/backend/api/routes/prod-batch2/r12-f09.controller'
+);
+process.env.POSTIS_ENABLED_FEATURES = Array.from(
+  new Set([featureId, 'R12-F09'])
+).join(',');
+const { AuthzedGrpc } = loadModule(
+  '@gitroom/nestjs-libraries/prod/batch2/authzed-grpc'
+);
+const { permissionServer } = loadModule('../integration/authzed-fixture.ts');
+process.env.POSTIS_AUTHZED_TOKEN = secret();
+const endpoint = await permissionServer(process.env.POSTIS_AUTHZED_TOKEN);
+endpoint.state.unavailable = true;
 class BrowserModule {}
 Module({
-  controllers: [PostisActivityController, PostisAccessController],
+  controllers: [
+    R12F09RebacTenantIsolationController,
+    PostisActivityController,
+    PostisAccessController,
+  ],
   providers: [
+    { provide: AuthzedGrpc, useValue: endpoint.client },
+    R12F09RebacTenantIsolationService,
     PrismaService,
     PostisRuntime,
     ActivityGuard,
@@ -59,6 +81,7 @@ async function smoke() {
       contents: `
       import {createRoot} from 'react-dom/client';
       import {PostisActivity} from './apps/frontend/src/components/postis-prod/PostisActivity';
+      import {RebacWorkspace} from './apps/frontend/src/components/postis-prod/RebacWorkspace';
       import {UserContext} from './apps/frontend/src/components/layout/user.context';
 
       const root = createRoot(document.getElementById('root'));
@@ -67,6 +90,7 @@ async function smoke() {
           <PostisActivity/>
         </UserContext.Provider>
       );
+      window.openFeature=(orgId,id)=>root.render(<UserContext.Provider value={{orgId,id,role:'ADMIN'}}><RebacWorkspace/></UserContext.Provider>);
       window.showWorkspace('initial');
     `,
       loader: 'tsx',
@@ -176,7 +200,16 @@ async function smoke() {
           sameSite: 'Strict',
         },
       ]);
-      await page.evaluate((id) => window.showWorkspace(id), tenantId);
+      const [list] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            r.url() === origin + '/api/v2/postis/activity' &&
+            r.request().method() === 'GET'
+        ),
+        page.evaluate((id) => window.showWorkspace(id), tenantId),
+      ]);
+      assert.equal(list.status(), 200);
+      await list.finished();
     };
     await switchTo(tenantId);
     await page.getByText('No changes yet', { exact: false }).waitFor();
@@ -227,6 +260,36 @@ async function smoke() {
       0
     );
     console.log('PASS workspace switch and selection reset');
+
+    await page.evaluate(
+      ([org, id]) => window.openFeature(org, id),
+      [tenantId, actorId]
+    );
+    await page.getByText('No records yet.').waitFor();
+    await page.getByLabel('Object ID', { exact: true }).fill('Example');
+    await page.getByLabel('Resource type').fill('document');
+    await page.getByRole('button', { name: 'Check permission' }).click();
+    await page
+      .getByRole('alert')
+      .filter({ hasText: 'temporarily unavailable' })
+      .waitFor();
+    endpoint.state.unavailable = false;
+    await page.getByRole('button', { name: 'Check permission' }).click();
+    await page.getByText('VERIFIED · v1', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Revoke record' }).click();
+    await page.getByText('REVOKED · v2', { exact: true }).waitFor();
+
+    await switchTo(secondTenant);
+    await page.getByText('No changes yet', { exact: false }).waitFor();
+    await page.evaluate(
+      ([org, id]) => window.openFeature(org, id),
+      [secondTenant, actorId]
+    );
+    await page.getByText('No records yet.').waitFor();
+    assert.equal(await page.getByText('Example', { exact: false }).count(), 0);
+    await switchTo(tenantId);
+    await page.getByRole('button', { name: /DELETED/ }).waitFor();
+    console.log('PASS R12-F09 browser workflow and tenant isolation');
     await db.userOrganization.updateMany({
       where: { userId: actorId },
       data: { disabled: true },
@@ -244,6 +307,7 @@ async function smoke() {
         db.postisRevision.deleteMany({ where }),
         db.postisTenantQuotaLedger.deleteMany({ where }),
         db.postisCoreF01SocialSchedule.deleteMany({ where }),
+        db.postisReliabilityIncidentsF09.deleteMany({ where }),
         db.userOrganization.deleteMany({ where: { userId: actorId } }),
         db.user.deleteMany({ where: { id: actorId } }),
         db.organization.deleteMany({
@@ -255,4 +319,8 @@ async function smoke() {
     }
   }
 }
-await smoke();
+try {
+  await smoke();
+} finally {
+  endpoint.close();
+}

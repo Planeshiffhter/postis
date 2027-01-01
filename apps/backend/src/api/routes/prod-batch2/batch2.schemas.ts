@@ -64,7 +64,6 @@ export const CreateRebacCheckSchema = z.object({
   relation: z.enum(['read', 'write', 'approve', 'admin']),
   objectType: z.string().trim().min(1, 'objectType is required'),
   objectId: z.string().trim().min(1, 'objectId is required'),
-  zedToken: z.string().trim().min(1).optional(),
 });
 
 export const UpdateRebacCheckSchema = z.object({

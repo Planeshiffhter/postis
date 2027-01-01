@@ -1,3 +1,5 @@
+import { R12F09RebacTenantIsolationService } from '@gitroom/nestjs-libraries/prod/batch2/r12_f09_rebac_tenant_isolation.service';
+import { R12F09RebacTenantIsolationController } from '@gitroom/backend/api/routes/prod-batch2/r12-f09.controller';
 import { PostisAuthGuard } from '@gitroom/nestjs-libraries/security/postis-auth-guard';
 import { PrismaService } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import {
@@ -114,6 +116,9 @@ const authenticatedController = [
         MediaWidgetController,
         ClippingWidgetController,
         ...(postisEnabled ? [PostisActivityController] : []),
+        ...(enabledFeatures().includes('R12-F09')
+          ? [R12F09RebacTenantIsolationController]
+          : []),
         ...authenticatedController,
       ],
   providers: [
@@ -121,6 +126,9 @@ const authenticatedController = [
       ? [
           PostisRuntime,
           ActivityGuard,
+          ...(enabledFeatures().includes('R12-F09')
+            ? [R12F09RebacTenantIsolationService]
+            : []),
           {
             provide: PostisAuthGuard,
             useFactory: (db: PrismaService) => new PostisAuthGuard(db),
