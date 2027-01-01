@@ -176,9 +176,36 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
     );
     endpoint.state.permission = 1;
     expect((await send()).status).toBe(409);
+    const checks = endpoint.state.requests.length;
     const denied = await send('', 'POST', input, admin, randomUUID());
     expect((await denied.json()).data.record.payload.allowed).toBe(false);
     endpoint.state.permission = 2;
+    expect(endpoint.state.requests).toHaveLength(checks);
+    process.env.POSTIS_REBAC_MODE = 'standalone';
+    process.env.POSTIS_REBAC_POLICY = JSON.stringify([
+      {
+        tenantId,
+        role: 'admin',
+        relation: 'read',
+        objectType: 'document',
+        objectId: '42',
+      },
+    ]);
+    const local = await send('', 'POST', input, admin, randomUUID());
+    expect((await local.json()).data.record.payload).toMatchObject({
+      allowed: true,
+      evaluationEngine: 'STANDALONE_RBAC',
+    });
+    const outside = await send(
+      '',
+      'POST',
+      { ...input, objectId: '43' },
+      admin,
+      randomUUID()
+    );
+    expect((await outside.json()).data.record.payload.allowed).toBe(false);
+    delete process.env.POSTIS_REBAC_MODE;
+    delete process.env.POSTIS_REBAC_POLICY;
     const url = '/' + row.id;
     expect((await send(url, 'GET', null, token(other, 'admin'))).status).toBe(
       404
@@ -205,6 +232,8 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
     expect((await send()).status).toBe(409);
     expect((await send(url, 'GET')).status).toBe(404);
   } finally {
+    delete process.env.POSTIS_REBAC_MODE;
+    delete process.env.POSTIS_REBAC_POLICY;
     endpoint.close();
     delete process.env.POSTIS_AUTHZED_TOKEN;
     cache.disconnect();

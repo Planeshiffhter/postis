@@ -75,6 +75,20 @@ export class PostisRuntime implements OnModuleInit, OnModuleDestroy {
     this.client?.disconnect();
   }
 
+  async deniedRead(scope: string, token?: string) {
+    if (!this.client)
+      throw new ProdDomainError(
+        503,
+        'CACHE_UNAVAILABLE',
+        'No permission cache'
+      );
+    const key = 'postis:rebac:denied:' + scope;
+    if (token) await this.client.set(key, token, 'EX', 60);
+    return this.client.get(key);
+  }
+  async permissionFailure(tenant: string) {
+    await this.capacity?.breaker.recordFailure(tenant);
+  }
   async admit(tenant: string) {
     if (!this.capacity)
       throw new ProdDomainError(

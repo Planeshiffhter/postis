@@ -1,3 +1,5 @@
+import { PostisRuntime } from '@gitroom/backend/api/routes/prod-batch1/postis-runtime';
+import { z } from 'zod';
 import { createHash } from 'crypto';
 import { AuthzedGrpc } from './authzed-grpc';
 import { Injectable, Optional } from '@nestjs/common';
@@ -21,7 +23,7 @@ export interface RebacCheckPayload {
   objectId: string;
   zedToken: string;
   allowed: boolean;
-  evaluationEngine: 'R22_AUTHZED_LIVE';
+  evaluationEngine: 'R22_AUTHZED_LIVE' | 'STANDALONE_RBAC';
   outboxReplayRequired: boolean;
   createdByActorId: string;
 }
@@ -61,7 +63,8 @@ export class R12F09RebacTenantIsolationService {
   private readonly repo: PostisPrismaEntityRepository<RebacCheckPayload>;
   constructor(
     prisma: PrismaService,
-    @Optional() private readonly permissions: AuthzedGrpc = new AuthzedGrpc()
+    @Optional() private readonly permissions: AuthzedGrpc = new AuthzedGrpc(),
+    @Optional() private readonly runtime?: PostisRuntime
   ) {
     const db = prisma;
     this.repo = new PostisPrismaEntityRepository<RebacCheckPayload>(
@@ -74,6 +77,82 @@ export class R12F09RebacTenantIsolationService {
 
   onModuleDestroy() {
     this.permissions.close();
+  }
+  private async decide(
+    tenantId: string,
+    actorId: string,
+    roles: PostisRole[],
+    input: CreateRebacCheckInput
+  ) {
+    const { objectType, objectId, relation } = input;
+    const scope = createHash('sha256')
+      .update(
+        JSON.stringify([
+          tenantId,
+          actorId,
+          roles.slice().sort(),
+          objectType,
+          objectId,
+          relation,
+        ])
+      )
+      .digest('hex');
+    // Standalone policy is opt-in and never used as an outage fallback.
+    if (process.env.POSTIS_REBAC_MODE === 'standalone') {
+      try {
+        const policy = z
+          .array(
+            z
+              .object({
+                tenantId: z.string().min(1),
+                objectType: z.string().min(1),
+                objectId: z.string().min(1),
+                role: z.enum(['viewer', 'editor', 'admin', 'owner']),
+                relation: z.enum(['read', 'write', 'approve', 'admin']),
+              })
+              .strict()
+          )
+          .parse(JSON.parse(process.env.POSTIS_REBAC_POLICY ?? ''));
+        const allowed = policy.some(
+          (rule) =>
+            rule.tenantId === tenantId &&
+            rule.objectType === objectType &&
+            rule.objectId === objectId &&
+            rule.relation === relation &&
+            roles.includes(rule.role)
+        );
+        return {
+          allowed,
+          zedToken: '',
+          evaluationEngine: 'STANDALONE_RBAC' as const,
+        };
+      } catch {
+        throw new ProdDomainError(
+          503,
+          'POLICY_UNAVAILABLE',
+          'Standalone policy unavailable'
+        );
+      }
+    }
+    // Cache denials only. Every grant, including a replay, requires a live check.
+    const evaluationEngine = 'R22_AUTHZED_LIVE' as const;
+    try {
+      const denied =
+        relation === 'read' ? await this.runtime?.deniedRead(scope) : null;
+      if (denied) return { allowed: false, zedToken: denied, evaluationEngine };
+      const decision = await this.permissions.check(tenantId, input);
+      if (!decision.allowed && relation === 'read')
+        await this.runtime?.deniedRead(scope, decision.zedToken);
+      return { ...decision, evaluationEngine };
+    } catch (e) {
+      await this.runtime?.permissionFailure(tenantId).catch(() => undefined);
+      if (e instanceof ProdDomainError) throw e;
+      throw new ProdDomainError(
+        503,
+        'POLICY_UNAVAILABLE',
+        'Permission checks unavailable'
+      );
+    }
   }
   public async evaluateRebac(
     tenantId: string,
@@ -99,7 +178,12 @@ export class R12F09RebacTenantIsolationService {
         'SUBJECT_DENIED',
         'Only authorized self checks are permitted'
       );
-    const { allowed, zedToken } = await this.permissions.check(tenantId, input);
+    const { allowed, zedToken, evaluationEngine } = await this.decide(
+      tenantId,
+      actorId,
+      actorRoles,
+      input
+    );
     const measuredLatencyMs = Math.max(
       1,
       Math.round(performance.now() - started)
@@ -118,7 +202,7 @@ export class R12F09RebacTenantIsolationService {
         objectId: input.objectId.trim(),
         zedToken,
         allowed,
-        evaluationEngine: 'R22_AUTHZED_LIVE',
+        evaluationEngine,
         outboxReplayRequired: false,
         createdByActorId: actorId,
       },
@@ -128,6 +212,7 @@ export class R12F09RebacTenantIsolationService {
     });
     const prior = decision.record.payload;
     if (
+      prior.evaluationEngine !== evaluationEngine ||
       prior.allowed !== allowed ||
       prior.objectType !== input.objectType ||
       prior.objectId !== input.objectId ||
