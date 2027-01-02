@@ -1,3 +1,6 @@
+import { createHmac } from 'node:crypto';
+import { sha256Hex } from '@gitroom/nestjs-libraries/security/postis-auth-guard';
+import { canonicalJson } from '@gitroom/nestjs-libraries/prod/batch1/batch1.repository';
 import 'reflect-metadata';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
@@ -179,6 +182,38 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
         })
       ).status
     ).toBe(404);
+    const transport = global.fetch;
+    const delivered: string[] = [];
+    const replyUrl = 'https://reply.example.invalid';
+    process.env.POSTIS_INBOX_REPLY_URL = replyUrl;
+    process.env.POSTIS_INBOX_REPLY_TOKEN = randomUUID();
+    jest.spyOn(global, 'fetch').mockImplementation(async (target, options) => {
+      if (String(target) !== replyUrl) return transport(target, options);
+      const payload = JSON.parse(String(options.body));
+      expect(payload).toMatchObject({
+        tenantId,
+        actorId,
+        channel: 'x',
+        messageId: 'm1',
+        text: 'Confirmed',
+      });
+      delivered.push(
+        (options.headers as Record<string, string>)['Idempotency-Key']
+      );
+      return Response.json({ replyId: 'accepted' });
+    });
+    const reply = { messageId: 'm1', text: 'Confirmed' };
+    expect(
+      (await send(url + '/replies', 'POST', reply, token(other, 'admin')))
+        .status
+    ).toBe(404);
+    for (const attempt of [1, 2]) {
+      const result = await send(url + '/replies', 'POST', reply);
+      expect((await result.json()).data.replyId).toBe('accepted');
+    }
+    expect(delivered).toHaveLength(2);
+    expect(delivered[0]).toMatch(/^[a-f0-9]{64}$/);
+    expect(delivered[1]).toBe(delivered[0]);
     const change = { ...{ status: 'RESOLVED' }, expectedVersion: 1 };
     expect((await send(url, 'PATCH', change)).status).toBe(200);
     expect((await send(url, 'PATCH', change)).status).toBe(409);
@@ -204,7 +239,49 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
     ).toBe(0);
     expect((await send()).status).toBe(409);
     expect((await send(url, 'GET')).status).toBe(404);
+    const apiKey = randomBytes(32).toString('hex');
+    const secret = randomBytes(32).toString('hex');
+    process.env.POSTIS_INBOX_WEBHOOK_SECRET = secret;
+    await db.organization.update({
+      where: { id: tenantId },
+      data: { postisApiKeyHash: sha256Hex(apiKey) },
+    });
+    const event = {
+      ...input,
+      idempotencyKey: randomUUID(),
+      messages: [{ ...input.messages[0], messageId: 'hook-2' }],
+    };
+    const ingest = (tenant: string, seconds: number) => {
+      const timestamp = String(seconds);
+      const signature = createHmac('sha256', secret)
+        .update(canonicalJson([tenant, timestamp, event]))
+        .digest('hex');
+      return fetch(base + '/webhook', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'x-postis-signature': signature,
+          'x-postis-timestamp': timestamp,
+        },
+        body: JSON.stringify(event),
+      });
+    };
+    const now = Math.floor(Date.now() / 1000);
+    expect((await ingest(other, now)).status).toBe(403);
+    expect((await ingest(tenantId, now - 601)).status).toBe(403);
+    expect((await ingest(tenantId, now)).status).toBe(201);
+    const duplicate = await ingest(tenantId, now);
+    expect((await duplicate.json()).data.deduplicated).toBe(true);
+    expect(
+      await db.postisCoreF05InboxMessage.count({
+        where: { tenant_id: tenantId, message_id: 'hook-2' },
+      })
+    ).toBe(1);
   } finally {
+    delete process.env.POSTIS_INBOX_WEBHOOK_SECRET;
+    delete process.env.POSTIS_INBOX_REPLY_URL;
+    delete process.env.POSTIS_INBOX_REPLY_TOKEN;
     jest.restoreAllMocks();
     cache.disconnect();
     try {
