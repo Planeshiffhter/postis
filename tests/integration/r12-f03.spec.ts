@@ -153,6 +153,10 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
     expect((await send(url, 'GET', null, token(other, 'admin'))).status).toBe(
       404
     );
+    expect((await send(url + '/download', 'GET')).status).toBe(409);
+    expect(
+      (await send(url + '/download', 'GET', null, token(other, 'admin'))).status
+    ).toBe(404);
     const change = { ...{ title: 'New title' }, expectedVersion: 1 };
     expect((await send(url, 'PATCH', change)).status).toBe(200);
     expect((await send(url, 'PATCH', change)).status).toBe(409);

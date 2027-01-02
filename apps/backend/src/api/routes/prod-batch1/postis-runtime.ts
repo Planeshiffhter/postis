@@ -85,9 +85,13 @@ export class PostisRuntime implements OnModuleInit, OnModuleDestroy {
     await this.capacity.admit(tenant);
   }
 
+  renderNext?: () => Promise<void>;
   async publishPending() {
     if (!this.client || this.publishing) return;
     this.publishing = true;
+    void this.renderNext?.().catch(() =>
+      this.logger.error('Render queue unavailable')
+    );
     try {
       const rows = await this.db.postisRevision.findMany({
         where: { published_at: null, feature_id: { in: enabledFeatures() } },

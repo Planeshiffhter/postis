@@ -187,6 +187,31 @@ function Workspace({ actorId, admin }: { actorId: string; admin: boolean }) {
             <p>
               {row.status} · v{row.version}
             </p>
+            {row.status === 'READY' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const session = await request(
+                      '/api/v2/postis/access/session'
+                    );
+                    const { token } = await session.json();
+                    const res = await request(
+                      base + '/' + row.id + '/download',
+                      { headers: { Authorization: 'Bearer ' + token } }
+                    );
+                    if (!res.ok) throw new Error();
+                    const { data } = await res.json();
+                    if (!data.url.startsWith('https://')) throw new Error();
+                    window.location.assign(data.url);
+                  } catch {
+                    setError('Video is unavailable. Refresh and try again.');
+                  }
+                }}
+              >
+                Download video
+              </button>
+            )}
             {row.status === 'FAILED' && (
               <button
                 type="button"

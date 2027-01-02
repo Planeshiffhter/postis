@@ -1,3 +1,6 @@
+import { PostisRuntime } from '@gitroom/backend/api/routes/prod-batch1/postis-runtime';
+import { Optional } from '@nestjs/common';
+import { renderVideo, objectKey, RenderStorage } from './video-render';
 import { createHash } from 'node:crypto';
 import { randomUUID } from 'crypto';
 import { Injectable } from '@nestjs/common';
@@ -27,6 +30,7 @@ export interface ShortFormVideoJobPayload {
   durationSec: number;
   lamportClock: number;
   assetIds: string[];
+  outputKey?: string;
   renderProfile: 'R09_R17_GPU' | 'LOCAL_FFMPEG_FALLBACK';
   createdByActorId: string;
 }
@@ -49,7 +53,108 @@ export interface UpdateVideoJobInput {
 export class R12F03ShortFormVideoGenService {
   private readonly db: Batch1PrismaClientLike;
   private readonly repo: PostisPrismaEntityRepository<ShortFormVideoJobPayload>;
-  constructor(prisma: PrismaService) {
+  private storage?: RenderStorage;
+  private busy = false;
+  onApplicationBootstrap() {
+    if (!this.runtime || !process.env.POSTIS_RENDER_BUCKET) return;
+    this.storage = new RenderStorage();
+    this.runtime.renderNext = () => this.renderNext();
+  }
+  onModuleDestroy() {
+    if (this.runtime) this.runtime.renderNext = undefined;
+    this.storage?.close();
+  }
+  async renderNext() {
+    if (this.busy || !this.storage) return;
+    this.busy = true;
+    try {
+      const next = await this.prisma.postisCoreF03ShortFormVideoJob.findFirst({
+        where: {
+          deleted_at: null,
+          OR: [
+            { status: 'QUEUED' },
+            {
+              status: 'RENDERING',
+              updated_at: { lt: new Date(Date.now() - 300000) },
+            },
+          ],
+        },
+        orderBy: { updated_at: 'asc' },
+      });
+      if (!next) return;
+      const { tenant_id: tenantId, id } = next;
+      const source = await this.getVideoJob(tenantId, id);
+      if (source.version !== next.version) return;
+      const claim = await this.repo.updateOptimistic({
+        tenantId,
+        id,
+        expectedVersion: source.version,
+        status: 'RENDERING',
+        payload: source.payload,
+        degradedFallback: false,
+        latencyMs: 0,
+      });
+      const key = objectKey(tenantId, id, claim.version);
+      let uploaded = false;
+      try {
+        const scenes = await this.prisma.postisCoreF03VideoAsset.findMany({
+          where: { tenant_id: tenantId, job_id: id, deleted_at: null },
+          orderBy: { scene_index: 'asc' },
+        });
+        if (
+          !scenes.length ||
+          scenes.length !== claim.payload.assetIds.length ||
+          scenes.some((scene, i) => scene.id !== claim.payload.assetIds[i])
+        )
+          throw new Error('Missing scene');
+        const video = await renderVideo(
+          claim.payload.aspectRatio,
+          scenes.map((s) => ({
+            caption: s.caption,
+            durationSec: s.duration_sec,
+          })),
+          key
+        );
+        if ((await this.repo.getById(tenantId, id))?.version !== claim.version)
+          return;
+        await this.storage.put(key, video);
+        uploaded = true;
+        await this.repo.updateOptimistic({
+          tenantId,
+          id,
+          expectedVersion: claim.version,
+          status: 'READY',
+          payload: { ...claim.payload, outputKey: key },
+          degradedFallback: false,
+          latencyMs: 0,
+        });
+      } catch {
+        if (uploaded) await this.storage.remove(key);
+        if ((await this.repo.getById(tenantId, id))?.version === claim.version)
+          await this.repo.updateOptimistic({
+            tenantId,
+            id,
+            expectedVersion: claim.version,
+            status: 'FAILED',
+            payload: claim.payload,
+            degradedFallback: false,
+            latencyMs: 0,
+          });
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
+  async download(tenantId: string, id: string) {
+    const row = await this.getVideoJob(tenantId, id);
+    if (row.status !== 'READY' || !row.payload.outputKey || !this.storage)
+      throw new ProdDomainError(409, 'NOT_READY', 'Video is unavailable');
+    return { url: await this.storage.url(row.payload.outputKey) };
+  }
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly runtime?: PostisRuntime
+  ) {
     this.db = prisma as unknown as Batch1PrismaClientLike;
     this.repo = new PostisPrismaEntityRepository<ShortFormVideoJobPayload>(
       'R12-F03',
@@ -173,6 +278,12 @@ export class R12F03ShortFormVideoGenService {
         'Render status is managed by the worker'
       );
     const existing = await this.getVideoJob(tenantId, id);
+    if (existing.status === 'READY' || existing.status === 'RENDERING')
+      throw new ProdDomainError(
+        409,
+        'RENDER_LOCKED',
+        'Cannot change active or completed renders'
+      );
     const measuredLatencyMs = Math.max(
       1,
       Math.round(performance.now() - started)
@@ -205,7 +316,7 @@ export class R12F03ShortFormVideoGenService {
     cascadedAssetsDeleted: number;
     quotaConsumed: number;
   }> {
-    await this.getVideoJob(tenantId, id);
+    const existing = await this.getVideoJob(tenantId, id);
     let cascadedAssetsDeleted = 0;
     const result = await this.repo.deleteEntity(tenantId, id, async (tx) => {
       cascadedAssetsDeleted = (
@@ -214,6 +325,8 @@ export class R12F03ShortFormVideoGenService {
         })
       ).count;
     });
+    if (existing.payload.outputKey)
+      await this.storage?.remove(existing.payload.outputKey);
     return { ...result, cascadedAssetsDeleted };
   }
 

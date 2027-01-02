@@ -121,6 +121,18 @@ export class R12F03ShortFormVideoGenController {
     });
   }
 
+  @Get(':id/download')
+  @Header('Cache-Control', 'no-store')
+  download(@Req() req: AuthRequestLike, @Param('id') id: string) {
+    return executeAuthorized(
+      this.authGuard,
+      req,
+      'viewer',
+      undefined,
+      200,
+      (p) => this.service.download(p.tenantId, id)
+    );
+  }
   @Patch('/:id')
   @Header('Cache-Control', 'no-store')
   public update(
