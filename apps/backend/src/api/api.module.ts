@@ -1,3 +1,5 @@
+import { R12F03ShortFormVideoGenService } from '@gitroom/nestjs-libraries/prod/batch1/r12_f03_short_form_video_gen.service';
+import { R12F03ShortFormVideoGenController } from '@gitroom/backend/api/routes/prod-batch1/r12-f03.controller';
 import { PostisAuthGuard } from '@gitroom/nestjs-libraries/security/postis-auth-guard';
 import { PrismaService } from '@gitroom/nestjs-libraries/database/prisma/prisma.service';
 import {
@@ -114,6 +116,9 @@ const authenticatedController = [
         MediaWidgetController,
         ClippingWidgetController,
         ...(postisEnabled ? [PostisActivityController] : []),
+        ...(enabledFeatures().includes('R12-F03')
+          ? [R12F03ShortFormVideoGenController]
+          : []),
         ...authenticatedController,
       ],
   providers: [
@@ -121,6 +126,9 @@ const authenticatedController = [
       ? [
           PostisRuntime,
           ActivityGuard,
+          ...(enabledFeatures().includes('R12-F03')
+            ? [R12F03ShortFormVideoGenService]
+            : []),
           {
             provide: PostisAuthGuard,
             useFactory: (db: PrismaService) => new PostisAuthGuard(db),
