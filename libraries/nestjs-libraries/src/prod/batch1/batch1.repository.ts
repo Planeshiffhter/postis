@@ -513,6 +513,10 @@ export class PostisPrismaEntityRepository<TPayload> {
     latencyMs: number;
     quotaCost?: number;
     quotaLimit?: number;
+    createChildren?: (
+      tx: Prisma.TransactionClient,
+      id: string
+    ) => Promise<void>;
   }): Promise<{ record: ProdEntityRecord<TPayload>; deduplicated: boolean }> {
     const { db, model } = this.context();
     const { tenantId, idempotencyKey, status } = params;
@@ -590,6 +594,7 @@ export class PostisPrismaEntityRepository<TPayload> {
                 units: cost,
               },
             });
+          await params.createChildren?.(tx, id);
           await this.append(tx, row, 'GENESIS');
           const record = rowToRecord<TPayload>(row);
           record.cloudEvent = buildCloudEvent({
@@ -677,7 +682,8 @@ export class PostisPrismaEntityRepository<TPayload> {
       payload: TPayload;
       degradedFallback: boolean;
       latencyMs: number;
-    }
+    },
+    removeChildren?: (tx: Prisma.TransactionClient) => Promise<void>
   ) {
     const { db, model } = this.context();
     return db.$transaction(async (tx) => {
@@ -740,6 +746,7 @@ export class PostisPrismaEntityRepository<TPayload> {
           'VERSION_CONFLICT',
           'Missing committed version'
         );
+      if (!change) await removeChildren?.(tx);
       await this.append(tx, saved, row.audit_checksum);
       return {
         record: rowToRecord<TPayload>(saved),
@@ -747,8 +754,17 @@ export class PostisPrismaEntityRepository<TPayload> {
       };
     });
   }
-  public async deleteEntity(tenantId: string, id: string) {
-    const { quotaConsumed } = await this.transition(tenantId, id);
+  public async deleteEntity(
+    tenantId: string,
+    id: string,
+    removeChildren?: (tx: Prisma.TransactionClient) => Promise<void>
+  ) {
+    const { quotaConsumed } = await this.transition(
+      tenantId,
+      id,
+      undefined,
+      removeChildren
+    );
     return { deleted: true, quotaConsumed };
   }
 }
