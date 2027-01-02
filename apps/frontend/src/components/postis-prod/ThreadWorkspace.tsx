@@ -191,6 +191,44 @@ function Workspace({ actorId, admin }: { actorId: string; admin: boolean }) {
                 <li key={node.nodeId}>{node.body}</li>
               ))}
             </ol>
+            <form
+              key={row.version}
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = e.currentTarget;
+                const { topic, nodes, edges } = makeRequest(form, actorId);
+                void run('PATCH', '/' + row.id, {
+                  expectedVersion: row.version,
+                  topic,
+                  nodes,
+                  edges,
+                });
+              }}
+            >
+              <label>
+                Revise topic
+                <input
+                  required
+                  name="title"
+                  maxLength={300}
+                  defaultValue={row.payload.topic}
+                />
+              </label>
+              <label>
+                Edit thread order and content
+                <textarea
+                  required
+                  name="lines"
+                  rows={4}
+                  defaultValue={row.payload.nodes
+                    .map((node) => node.body)
+                    .join('\n')}
+                />
+              </label>
+              <button disabled={busy} type="submit">
+                Save revision
+              </button>
+            </form>
             {admin && (
               <button
                 type="button"

@@ -253,6 +253,14 @@ async function smoke() {
     await page.getByLabel('Thread posts').fill('Headline\nSecond post');
     await page.getByRole('button', { name: 'Save draft' }).click();
     await page.getByText('DRAFT · v1', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Approve' }).click();
+    await page.getByText('APPROVED · v2', { exact: true }).waitFor();
+    await page
+      .getByLabel('Edit thread order and content')
+      .fill('Edited first post\nUpdated second post');
+    await page.getByRole('button', { name: 'Save revision' }).click();
+    await page.getByText('DRAFT · v3', { exact: true }).waitFor();
+    await page.getByText('Edited first post', { exact: true }).waitFor();
     await switchTo(secondTenant);
     await page.getByText('No changes yet', { exact: false }).waitFor();
     await page.evaluate(

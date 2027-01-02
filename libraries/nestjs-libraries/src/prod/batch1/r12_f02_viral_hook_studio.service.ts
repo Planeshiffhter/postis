@@ -20,9 +20,10 @@ export interface ViralHookThreadPayload {
   topic: string;
   platform: 'x' | 'linkedin' | 'threads' | 'bluesky';
   nodes: ThreadPostNode[];
+  edges?: Array<{ from: string; to: string }>;
   topologicalOrder: string[];
   averageHookScore: number;
-  generationMode: 'R38_LIVE' | 'LOCAL_HEURISTIC_FALLBACK';
+  generationMode: 'R38_LIVE' | 'LOCAL_HEURISTIC_FALLBACK' | 'MANUAL_EDIT';
   createdByActorId: string;
 }
 
@@ -37,6 +38,8 @@ export interface CreateViralHookThreadInput {
 export interface UpdateViralHookThreadInput {
   expectedVersion: number;
   topic?: string;
+  nodes?: CreateViralHookThreadInput['nodes'];
+  edges?: CreateViralHookThreadInput['edges'];
   status?: 'DRAFT' | 'APPROVED' | 'PUBLISHED';
 }
 
@@ -76,7 +79,11 @@ export class R12F02ViralHookStudioService {
     );
   }
 
-  private async generate(tenantId: string, input: CreateViralHookThreadInput) {
+  private async generate(
+    tenantId: string,
+    actorId: string,
+    input: CreateViralHookThreadInput
+  ) {
     const url = process.env.POSTIS_R38_URL,
       key = process.env.POSTIS_R38_TOKEN;
     if (!url?.startsWith('https://') || !key) return null;
@@ -89,7 +96,7 @@ export class R12F02ViralHookStudioService {
           Authorization: 'Bearer ' + key,
           'Content-Type': 'application/json',
           'Idempotency-Key': createHash('sha256')
-            .update(JSON.stringify([tenantId, input.idempotencyKey]))
+            .update(JSON.stringify([tenantId, actorId, input.idempotencyKey]))
             .digest('hex'),
         },
         body: JSON.stringify({
@@ -139,7 +146,7 @@ export class R12F02ViralHookStudioService {
       );
     const topologicalOrder = assertAcyclicDag(nodeIds, input.edges ?? []);
 
-    const generated = await this.generate(tenantId, input);
+    const generated = await this.generate(tenantId, actorId, input);
     const scoredNodes: ThreadPostNode[] = (generated ?? input.nodes).map(
       (n) => ({
         nodeId: n.nodeId,
@@ -168,6 +175,7 @@ export class R12F02ViralHookStudioService {
         platform: input.platform,
         nodes: scoredNodes,
         topologicalOrder,
+        edges: input.edges ?? [],
         averageHookScore,
         generationMode: generated ? 'R38_LIVE' : 'LOCAL_HEURISTIC_FALLBACK',
         createdByActorId: actorId,
@@ -212,28 +220,48 @@ export class R12F02ViralHookStudioService {
         'Cannot mark a draft published'
       );
     const existing = await this.getThread(tenantId, id);
-    const measuredLatencyMs = Math.max(
-      1,
-      Math.round(performance.now() - started)
-    );
-
+    const changed =
+      input.nodes !== undefined ||
+      input.edges !== undefined ||
+      (input.topic !== undefined && input.topic !== existing.payload.topic);
+    const nodes = input.nodes ?? existing.payload.nodes;
+    const ids = nodes.map((n) => n.nodeId);
+    if (new Set(ids).size !== ids.length)
+      throw new ProdDomainError(
+        400,
+        'DUPLICATE_NODE',
+        'Node identifiers must be unique'
+      );
+    const edges = input.edges ?? existing.payload.edges ?? [];
+    const topologicalOrder = assertAcyclicDag(ids, edges);
+    const scored = nodes.map((node) => ({
+      ...node,
+      hookScore: scoreHookDeterministic(node.body),
+    }));
+    const payload: ViralHookThreadPayload = changed
+      ? {
+          ...existing.payload,
+          topic: input.topic ?? existing.payload.topic,
+          edges,
+          nodes: scored,
+          topologicalOrder,
+          averageHookScore: Math.round(
+            scored.reduce((total, node) => total + node.hookScore, 0) /
+              scored.length
+          ),
+          generationMode: 'MANUAL_EDIT',
+        }
+      : existing.payload;
     return this.repo.updateOptimistic({
       tenantId,
       id,
       expectedVersion: input.expectedVersion,
-      status:
-        input.topic && input.topic !== existing.payload.topic
-          ? 'DRAFT'
-          : input.status ?? existing.status,
-      payload: {
-        ...existing.payload,
-        topic: input.topic?.trim() || existing.payload.topic,
-      },
-      degradedFallback: existing.degradedFallback,
-      latencyMs: measuredLatencyMs,
+      status: changed ? 'DRAFT' : input.status ?? existing.status,
+      payload,
+      degradedFallback: changed ? false : existing.degradedFallback,
+      latencyMs: Math.max(1, Math.round(performance.now() - started)),
     });
   }
-
   public deleteThread(
     tenantId: string,
     id: string

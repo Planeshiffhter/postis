@@ -167,11 +167,61 @@ it('enforces live roles and isolates atomic, signed revisions, replays and tombs
       where,
       data: { audit_checksum: updated.auditChecksum },
     });
+    const approve = await send(url, 'PATCH', {
+      expectedVersion: 2,
+      status: 'APPROVED',
+    });
+    expect((await approve.json()).data.status).toBe('APPROVED');
+    expect(
+      (
+        await send(url, 'PATCH', {
+          expectedVersion: 3,
+          edges: [
+            { from: 'a', to: 'b' },
+            { from: 'b', to: 'a' },
+          ],
+        })
+      ).status
+    ).toBe(400);
+    const revision = await send(url, 'PATCH', {
+      expectedVersion: 3,
+      nodes: [
+        { nodeId: 'a', body: 'New headline' },
+        { nodeId: 'b', body: 'New second post' },
+      ],
+      status: 'APPROVED',
+    });
+    expect((await revision.json()).data).toMatchObject({
+      status: 'DRAFT',
+      version: 4,
+      payload: { generationMode: 'MANUAL_EDIT' },
+    });
     expect((await send(url, 'DELETE')).status).toBe(200);
 
     expect((await send()).status).toBe(409);
     expect((await send(url, 'GET')).status).toBe(404);
+    const transport = global.fetch;
+    process.env.POSTIS_R38_URL = 'https://r38.example.invalid';
+    process.env.POSTIS_R38_TOKEN = randomUUID();
+    jest.spyOn(global, 'fetch').mockImplementation(async (target, options) => {
+      if (String(target) !== process.env.POSTIS_R38_URL)
+        return transport(target, options);
+      const request = JSON.parse(String(options.body));
+      return Response.json({
+        nodes: request.nodes.map((n: { nodeId: string }) => ({
+          nodeId: n.nodeId,
+          body: 'Generated ' + n.nodeId,
+        })),
+      });
+    });
+    const generated = await send('', 'POST', input, admin, randomUUID());
+    expect((await generated.json()).data.record.payload).toMatchObject({
+      generationMode: 'R38_LIVE',
+      nodes: [{ body: 'Generated a' }, { body: 'Generated b' }],
+    });
   } finally {
+    delete process.env.POSTIS_R38_URL;
+    delete process.env.POSTIS_R38_TOKEN;
     jest.restoreAllMocks();
     cache.disconnect();
     try {
