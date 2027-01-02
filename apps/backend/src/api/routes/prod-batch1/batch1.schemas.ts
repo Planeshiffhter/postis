@@ -39,11 +39,14 @@ export const CreateViralHookThreadSchema = z.object({
         body: z.string().trim().min(1).max(4000),
       })
     )
-    .min(1, 'At least one thread node is required'),
-  edges: z.array(DagEdgeSchema).optional(),
+    .min(1, 'At least one thread node is required')
+    .max(100),
+  edges: z.array(DagEdgeSchema).max(1000).optional(),
 });
 
 export const UpdateViralHookThreadSchema = z.object({
+  nodes: CreateViralHookThreadSchema.shape.nodes.optional(),
+  edges: CreateViralHookThreadSchema.shape.edges,
   tenantId: z.string().min(1).optional(),
   expectedVersion: z.number().int().positive(),
   topic: z.string().trim().min(1).max(300).optional(),
